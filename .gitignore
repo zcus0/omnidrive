@@ -1,0 +1,14 @@
+target/
+node_modules/
+dist/
+release-assets/
+*.deb
+*.AppImage
+*.sig
+latest.json
+*.log
+
+# Tauri signer private key — JANGAN PERNAH commit
+*.key
+*.pem
+omnidrive.key

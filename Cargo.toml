@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/core"]
+exclude = ["apps/desktop/src-tauri"]
+resolver = "2"
+
+# Lightweight release binary (user requirement: app must be ringan)
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"

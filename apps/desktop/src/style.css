@@ -1,0 +1,11 @@
+
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f1420;color:#e6ebf5}
+.layout{display:flex;min-height:100vh}aside{width:230px;padding:16px;background:#131a2a;border-right:1px solid #26314d}
+aside h1{font-size:18px;margin:0 0 4px}.ver{color:#8fa3c8;font-size:12px}nav{display:flex;flex-direction:column;gap:4px;margin:16px 0}
+nav button{text-align:left;background:transparent;border:0;color:#c7d2e8;padding:8px 10px;border-radius:8px;cursor:pointer}nav button.active{background:#24406e;color:#fff}
+.hint{color:#8fa3c8;font-size:12px;line-height:1.5}main{flex:1;padding:24px;max-width:900px}h2{margin-top:0}
+input{background:#0b0f18;border:1px solid #33456b;color:#fff;padding:8px;border-radius:8px;min-width:280px;margin-right:8px}
+button{background:#2f6fed;color:#fff;border:0;padding:8px 14px;border-radius:8px;cursor:pointer}
+.panes{display:flex;gap:12px}.pane{flex:1;border:1px dashed #33456b;border-radius:10px;padding:16px;color:#8fa3c8}
+pre{white-space:pre-wrap;background:#0b0f18;padding:12px;border-radius:8px}code{color:#9fc1ff}
+@media(max-width:700px){.layout{flex-direction:column}aside{width:auto}}
