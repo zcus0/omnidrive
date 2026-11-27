@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, bytes, FolderRule, PlacementRule, Pool, PoolFile, VerifyReport } from '../api';
 import { Badge, Card, Empty, Field, Modal, Progress, Stat, useAction, useToast } from '../components/ui';
-import { IconDisk, IconFile, IconFolder, IconPlus, IconRefresh, IconTrash, IconWarning, IconMount } from '../components/icons';
+import { IconDisk, IconFile, IconFolder, IconPlus, IconRefresh, IconTrash, IconWarning, IconMount, IconShield } from '../components/icons';
 import { pickFile, pickFolder } from '../pick';
 
 type DiskDraft = { id: string; label: string; path: string };
@@ -762,6 +762,55 @@ function FolderRulesEditor({
   );
 }
 
+function MergedNote() {
+  const [installed, setInstalled] = useState<boolean | null>(null);
+  const { push } = useToast();
+
+  useEffect(() => {
+    api
+      .winfspStatus()
+      .then((s) => setInstalled(s.installed))
+      .catch(() => setInstalled(null));
+  }, []);
+
+  if (installed === null) return null;
+  if (installed) {
+    return (
+      <div className="alert info" style={{ marginBottom: 12 }}>
+        <IconShield size={15} />
+        <div>
+          WinFsp terpasang — filesystem nyata siap dipakai. Drive menampilkan gabungan semua file dari semua
+          disk; file yang ditulis masuk ke disk utama lalu disalin ke disk lain oleh mesin duplikasi.
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="alert warn" style={{ marginBottom: 12 }}>
+      <IconWarning size={15} />
+      <div style={{ flex: 1 }}>
+        <b>WinFsp belum terpasang.</b> Ini driver kernel sekali pasang untuk bisa membuat drive gabungan
+        sungguhan (butuh 1 persetujuan admin, sekali saja).
+        <button
+          className="btn sm"
+          style={{ marginLeft: 10 }}
+          onClick={async () => {
+            try {
+              const r = await api.winfspInstall();
+              setInstalled(r.installed);
+              push(r.installed ? 'ok' : 'err', r.installed ? 'WinFsp terpasang' : 'Instalasi dibatalkan');
+            } catch (e) {
+              push('err', e instanceof Error ? e.message : String(e));
+            }
+          }}
+        >
+          Pasang WinFsp
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function CreatePoolModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const { push } = useToast();
   const [name, setName] = useState('Pool Utama');
@@ -992,7 +1041,7 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
   const { push } = useToast();
   const [letters, setLetters] = useState<string[]>([]);
   const [letter, setLetter] = useState('O');
-  const [mode, setMode] = useState<'view' | 'member'>('view');
+  const [mode, setMode] = useState<'view' | 'member' | 'merged'>('view');
   const [diskId, setDiskId] = useState(pool.disks[0]?.id ?? '');
 
   useEffect(() => {
@@ -1021,6 +1070,9 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
                 if (mode === 'view') {
                   const rec = await api.driveMountPool(pool.id, letter);
                   push('ok', `Pool ${pool.name} ter-mount sebagai ${rec.letter}:`);
+                } else if (mode === 'merged') {
+                  const rec = await api.poolMountMerged(pool.id, letter);
+                  push('ok', `Filesystem gabungan aktif di ${rec.letter}: — semua file dari semua disk`);
                 } else {
                   const rec = await api.driveMountMember(pool.id, diskId, letter);
                   push('ok', `Disk ter-mount sebagai ${rec.letter}:`);
@@ -1053,6 +1105,9 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
           <button className={mode === 'member' ? 'on' : ''} onClick={() => setMode('member')}>
             Satu disk
           </button>
+          <button className={mode === 'merged' ? 'on' : ''} onClick={() => setMode('merged')}>
+            Filesystem nyata
+          </button>
         </div>
       </Field>
       {mode === 'member' && (
@@ -1066,9 +1121,19 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
           </select>
         </Field>
       )}
+      {mode === 'merged' && <MergedNote />}
       <p className="card-sub">
-        Mount memakai mekanisme bawaan Windows (DefineDosDevice/junction) — tidak perlu WinFsp atau driver
-        pihak ketiga. Tampilan gabungan menyatukan isi pool lewat junction per folder.
+        {mode === 'merged' ? (
+          <>
+            Filesystem nyata: satu drive letter gabungan (semua file dari semua disk), Serve lewat rclone +
+            WinFsp/FUSE. Butuh WinFsp terpasang satu kali di Windows.
+          </>
+        ) : (
+          <>
+            Mount memakai mekanisme bawaan Windows (DefineDosDevice/junction) — tidak perlu WinFsp atau driver
+            pihak ketiga. Tampilan gabungan menyatukan isi pool lewat junction per folder.
+          </>
+        )}
       </p>
     </Modal>
   );

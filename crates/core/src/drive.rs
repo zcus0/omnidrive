@@ -25,6 +25,8 @@ pub enum MountKind {
     PoolView,
     /// One member disk of a pool.
     MemberDisk,
+    /// A real merged filesystem of a pool (rclone combine + WinFsp/FUSE).
+    MergedPool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -484,6 +486,143 @@ pub fn mount_member(pool: &crate::pool::Pool, disk_id: &str, letter: &str) -> Re
     }
     save_mounts(&list)?;
     Ok(rec)
+}
+
+/// Name of the rclone remote that merges a pool's member folders.
+pub fn merged_remote_name(pool_id: &str) -> String {
+    format!("omni-{}", pool_id)
+}
+
+/// Create/refresh the rclone `combine` remote of a pool.
+///
+/// rclone is already bundled with the app; this only wires the member folders
+/// of the pool into one virtual remote.
+pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
+    let (bin, env) = crate::tools::rclone_command()
+        .ok_or_else(|| OmniError::External("rclone tidak ditemukan di dalam aplikasi".into()))?;
+    let name = merged_remote_name(&pool.id);
+    let upstreams = pool
+        .disks
+        .iter()
+        .map(|d| pool.pool_root(d).to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if upstreams.is_empty() {
+        return Err(OmniError::Invalid("pool tidak punya disk".into()));
+    }
+
+    let run = |args: &[&str]| -> Result<String> {
+        let mut cmd = std::process::Command::new(&bin);
+        cmd.args(args).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        for (k, v) in &env {
+            cmd.env(k, v);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let out = cmd.output().map_err(|e| OmniError::External(e.to_string()))?;
+        if !out.status.success() {
+            return Err(OmniError::External(format!(
+                "rclone {} gagal: {}",
+                args.first().unwrap_or(&""),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+
+    // delete first: `config create` refuses to overwrite an existing remote
+    let _ = run(&["config", "delete", &name]);
+    if pool.disks.len() == 1 {
+        // union needs at least two upstreams; a single-disk pool is a plain local
+        run(&["config", "create", &name, "local"])?;
+        return Ok(name);
+    }
+    // `union` merges the namespaces of all member folders (combine would nest
+    // them per upstream instead of merging).
+    run(&["config", "create", &name, "union", "upstreams", &upstreams])?;
+    Ok(name)
+}
+
+/// Mount a pool as a **real merged filesystem** (one drive letter, all files
+/// from all member disks) using rclone's `combine` backend.
+///
+/// Needs WinFsp on Windows (installed once) or FUSE on Linux.
+pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecord> {
+    let (bin, env) = crate::tools::rclone_command()
+        .ok_or_else(|| OmniError::External("rclone tidak ditemukan di dalam aplikasi".into()))?;
+    let remote = ensure_merged_remote(pool)?;
+    let letter = normalize_letter(letter)?;
+    let mount_point = format!("{letter}:");
+    let volname = pool.name.clone();
+
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.args([
+        "mount",
+        &format!("{remote}:"),
+        &mount_point,
+        // writes go straight to the pool folders (no VFS cache in between)
+        "--vfs-cache-mode",
+        "off",
+        "--volname",
+        &volname,
+    ]);
+    for (k, v) in &env {
+        cmd.env(k, v);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let child = cmd
+        .spawn()
+        .map_err(|e| OmniError::External(format!("gagal menjalankan rclone mount: {e}")))?;
+
+    let rec = MountRecord {
+        id: format!("merged-{letter}-{}", now_unix()),
+        letter,
+        label: pool.name.clone(),
+        target: format!("rclone:{remote}"),
+        kind: MountKind::MergedPool,
+        pool_id: Some(pool.id.clone()),
+        created_unix: now_unix(),
+    };
+    let mut list = list_mounts();
+    list.retain(|m| m.letter != rec.letter);
+    list.push(rec.clone());
+    save_mounts(&list)?;
+    // keep the pid so the app can stop the mount later
+    let mut pids = store::read_json::<BTreeMap<String, u32>>(&store::data_dir().join("mount-pids.json"))
+        .unwrap_or_default();
+    pids.insert(rec.letter.clone(), child.id());
+    let _ = store::write_json(&store::data_dir().join("mount-pids.json"), &pids);
+    Ok(rec)
+}
+
+/// Stop a merged mount started by [`mount_merged`].
+pub fn unmount_merged(letter: &str) -> Result<()> {
+    let letter = normalize_letter(letter)?;
+    let mut pids = store::read_json::<BTreeMap<String, u32>>(&store::data_dir().join("mount-pids.json"))
+        .unwrap_or_default();
+    if let Some(pid) = pids.remove(&letter) {
+        #[cfg(windows)]
+        {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
+                .output();
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).output();
+        }
+        let _ = store::write_json(&store::data_dir().join("mount-pids.json"), &pids);
+    }
+    unmount(&letter)
 }
 
 #[cfg(test)]

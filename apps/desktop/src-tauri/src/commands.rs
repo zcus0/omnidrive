@@ -286,6 +286,37 @@ pub fn pool_remove_disk(pool_id: String, disk_id: String, migrate: Option<bool>)
     Ok(json!({ "pool": pool_dto(&pool), "moved": moved }))
 }
 
+/// Is the WinFsp runtime installed (needed for a real merged drive on Windows)?
+#[tauri::command]
+pub fn winfsp_status() -> Result<Value, String> {
+    Ok(json!({ "installed": omnidrive_core::winfsp::installed() }))
+}
+
+/// Install the WinFsp runtime (one elevated step; the app itself stays a
+/// per-user install).
+#[tauri::command]
+pub fn winfsp_install() -> Result<Value, String> {
+    omnidrive_core::winfsp::install().map_err(|e| e.to_string())?;
+    Ok(json!({ "installed": omnidrive_core::winfsp::installed() }))
+}
+
+/// Mount a pool as a real merged filesystem (rclone union + WinFsp/FUSE).
+#[tauri::command]
+pub fn pool_mount_merged(pool_id: String, letter: String) -> Result<Value, String> {
+    let pool = pool_store()
+        .get(&pool_id)
+        .ok_or_else(|| format!("pool '{pool_id}' not found"))?;
+    let rec = omnidrive_core::drive::mount_merged(&pool, &letter).map_err(|e| e.to_string())?;
+    Ok(serde_json::to_value(rec).map_err(|e| e.to_string())?)
+}
+
+/// Stop a merged mount.
+#[tauri::command]
+pub fn pool_unmount_merged(letter: String) -> Result<Value, String> {
+    omnidrive_core::drive::unmount_merged(&letter).map_err(|e| e.to_string())?;
+    Ok(json!({ "unmounted": letter }))
+}
+
 /// Set the drive usage limiter for one disk (percent and/or absolute bytes).
 #[tauri::command]
 pub fn pool_set_quota(

@@ -146,6 +146,16 @@ fn main() {
                     _ => println!("usage: omnidrive cloud list|providers|add <name> <provider> [key=value ...]"),
                 }
             }
+            Some("merge") => {
+                // omnidrive merge <pool-id>  -> create the rclone combine remote
+                let id = a.get(1).ok_or("usage: omnidrive merge <pool-id>")?;
+                let store = PoolStore::new();
+                let pool = store.get(id).ok_or_else(|| format!("pool {id} not found"))?;
+                let remote = omnidrive_core::drive::ensure_merged_remote(&pool)?;
+                println!("remote gabungan: {remote}");
+                println!("  upstreams: {}", pool.disks.iter().map(|d| pool.pool_root(d).to_string_lossy().to_string()).collect::<Vec<_>>().join(" | "));
+                println!("  winfsp   : {}", if omnidrive_core::winfsp::installed() { "terpasang" } else { "belum terpasang (perlu 1x admin)" });
+            }
             Some("tools") => {
                 let (rp, rs) = omnidrive_core::tools::describe_rclone();
                 let (sp, ss) = omnidrive_core::tools::describe_smartctl();

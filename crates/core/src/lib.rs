@@ -14,6 +14,7 @@ pub mod sources;
 pub mod store;
 pub mod sync;
 pub mod tools;
+pub mod winfsp;
 use std::fmt;
 #[derive(Debug)]
 pub enum OmniError{ Io(std::io::Error), NotImplemented(String), NotFound(String), Invalid(String), Crypto(String), External(String) }

@@ -266,6 +266,10 @@ export const api = {
   poolSetQuota: (poolId: string, diskId: string, quotaPct: number, quotaBytes: number) =>
     call<Pool>('pool_set_quota', { poolId, diskId, quotaPct, quotaBytes }),
   poolMigrateDisk: (poolId: string, diskId: string) => call<{ moved: number }>('pool_migrate_disk', { poolId, diskId }),
+  poolMountMerged: (poolId: string, letter: string) => call<MountRecord>('pool_mount_merged', { poolId, letter }),
+  poolUnmountMerged: (letter: string) => call<unknown>('pool_unmount_merged', { letter }),
+  winfspStatus: () => call<{ installed: boolean }>('winfsp_status'),
+  winfspInstall: () => call<{ installed: boolean }>('winfsp_install'),
   poolEnforceQuotas: (poolId: string) => call<{ moved: number }>('pool_enforce_quotas', { poolId }),
   poolSetFolderRules: (poolId: string, rules: FolderRule[]) => call<Pool>('pool_set_folder_rules', { poolId, rules }),
   poolSetDuplication: (poolId: string, duplication: number) =>
