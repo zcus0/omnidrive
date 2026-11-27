@@ -24,18 +24,60 @@ use std::path::PathBuf as PB;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MountRecord { pub remote: String, pub mount_point: String, pub pid: u32, pub started_unix: u64, pub cache_dir: String }
 #[derive(Debug, Clone)]
-pub struct RcloneMountBackend { pub bin: String, pub state_path: PB, pub cache_root: PB }
+pub struct RcloneMountBackend { pub bin: String, pub state_path: PB, pub cache_root: PB, /// optional own rclone config file (`--config`)
+ pub config: Option<PB> }
 impl RcloneMountBackend {
-    pub fn new(state_path: PB, cache_root: PB) -> Self { Self{ bin: "rclone".into(), state_path, cache_root } }
+    pub fn new(state_path: PB, cache_root: PB) -> Self { let bin = crate::tools::rclone_bin().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "rclone".into()); Self{ bin, state_path, cache_root, config: None } }
     pub fn with_bin(mut self, bin: impl Into<String>) -> Self { self.bin = bin.into(); self }
+    /// Use a dedicated rclone config file instead of the user's own.
+    pub fn with_config(mut self, cfg: PB) -> Self { self.config = Some(cfg); self }
     pub fn rclone_available(&self) -> bool { std::process::Command::new(&self.bin).arg("version").output().map(|o| o.status.success()).unwrap_or(false) }
+    /// Run rclone with the backend's config file (if any) and fail on non-zero exit.
+    fn rclone(&self, args: &[&str]) -> Result<String> {
+        let mut cmd = std::process::Command::new(&self.bin);
+        if let Some(cfg) = &self.config { cmd.arg("--config").arg(cfg); }
+        cmd.args(args);
+        for (k, v) in crate::tools::rclone_env() { cmd.env(k, v); }
+        let out = cmd.output().map_err(|e| OmniError::External(format!("rclone failed to run: {e}")))?;
+        if !out.status.success() { return Err(OmniError::External(format!("rclone {:?} failed: {}", args.first(), String::from_utf8_lossy(&out.stderr).trim()))); }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+    /// Is this upstream a rclone remote ("gdrive:") rather than a local path ("C:\pool")?
+    fn is_remote(u: &str) -> bool { !(u.len() > 1 && u.as_bytes()[1] == b':') }
+    /// Create a rclone `union` remote over local folders and/or existing remotes.
+    ///
+    /// Local folders become alias remotes first: union splits its upstreams on
+    /// spaces, so a path with a space would break the list.
+    pub fn create_union_remote(&self, name: &str, upstreams: &[String]) -> Result<String> {
+        if upstreams.is_empty() { return Err(OmniError::Invalid("a union needs at least one upstream".into())); }
+        let mut specs: Vec<String> = Vec::new();
+        for (i, u) in upstreams.iter().enumerate() {
+            if Self::is_remote(u) {
+                specs.push(format!("{}:", u.trim_end_matches(':')));
+                continue;
+            }
+            let dir = PathBuf::from(u);
+            if !dir.is_dir() { continue; }
+            let alias = format!("{name}_p{i}");
+            let _ = self.rclone(&["config", "delete", &alias]);
+            self.rclone(&["config", "create", &alias, "alias", "remote", &dir.to_string_lossy()])?;
+            specs.push(format!("{alias}:"));
+        }
+        if specs.is_empty() { return Err(OmniError::NotFound("no usable upstream (folder missing?)".into())); }
+        let _ = self.rclone(&["config", "delete", name]);
+        self.rclone(&["config", "create", name, "union", "upstreams", &specs.join(" "), "action_policy", "epall", "create_policy", "epmfs"])?;
+        Ok(name.to_string())
+    }
     pub fn validate_args(remote: &str, mount_point: &str) -> Result<()> {
         if remote.trim().is_empty() || mount_point.trim().is_empty() { return Err(OmniError::Invalid("remote and mount_point must not be empty".into())); }
         if remote.contains([';', '|', '&', '`', '$', '\n']) || mount_point.contains([';', '|', '&', '`', '\n']) { return Err(OmniError::Invalid("illegal shell characters in mount arguments".into())); }
         Ok(())
     }
     pub fn build_args(&self, remote: &str, mount_point: &str) -> Vec<String> {
-        vec!["mount".into(), format!("{}:", remote.trim_end_matches(':')), mount_point.into(), "--vfs-cache-mode".into(), "full".into(), "--cache-dir".into(), self.cache_root.to_string_lossy().into_owned()]
+        let mut args: Vec<String> = Vec::new();
+        if let Some(cfg) = &self.config { args.push("--config".into()); args.push(cfg.to_string_lossy().into_owned()); }
+        args.extend(["mount".into(), format!("{}:", remote.trim_end_matches(':')), mount_point.into(), "--vfs-cache-mode".into(), "full".into(), "--cache-dir".into(), self.cache_root.to_string_lossy().into_owned()]);
+        args
     }
     pub fn list_mounts(&self) -> Vec<MountRecord> { std::fs::read_to_string(&self.state_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
     fn save(&self, recs: &[MountRecord]) -> Result<()> { if let Some(p)=self.state_path.parent(){ std::fs::create_dir_all(p)?; } Ok(std::fs::write(&self.state_path, serde_json::to_string_pretty(recs)?)?) }
@@ -43,10 +85,12 @@ impl RcloneMountBackend {
     pub fn check_mount_allowed(&self, gate: &crate::license::FeatureGate) -> Result<()> { gate.check_mounts(self.list_mounts().len()).map_err(|e| OmniError::Invalid(e.to_string())) }
     pub fn mount_remote(&self, remote: &str, mount_point: &str) -> Result<MountRecord> {
         Self::validate_args(remote, mount_point)?;
-        if !self.rclone_available() { return Err(OmniError::External(format!("rclone not found/runnable (bin='{}'); install rclone — on Windows also install WinFsp, on Linux/macOS FUSE — then configure remotes with `rclone config`", self.bin))); }
+        if !self.rclone_available() { return Err(OmniError::External(format!("rclone not found/runnable (bin='{}'); the bundled rclone should sit next to the app — check Settings > Diagnose", self.bin))); }
         std::fs::create_dir_all(mount_point)?; std::fs::create_dir_all(&self.cache_root)?;
         let args = self.build_args(remote, mount_point);
-        let child = std::process::Command::new(&self.bin).args(&args).spawn().map_err(|e| OmniError::External(format!("failed to spawn rclone mount: {e}")))?;
+        let mut cmd = std::process::Command::new(&self.bin); cmd.args(&args);
+        for (k, v) in crate::tools::rclone_env() { cmd.env(k, v); }
+        let child = cmd.spawn().map_err(|e| OmniError::External(format!("failed to spawn rclone mount: {e}")))?;
         let rec = MountRecord{ remote: remote.trim_end_matches(':').into(), mount_point: mount_point.into(), pid: child.id(), started_unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), cache_dir: self.cache_root.to_string_lossy().into_owned() };
         let mut recs = self.list_mounts(); recs.push(rec.clone()); self.save(&recs)?; Ok(rec)
     }
@@ -64,6 +108,24 @@ impl RcloneMountBackend {
 }
 #[cfg(test)] mod rclone_tests {
     use super::*;
+    #[test] fn union_remote_merges_local_folders(){
+        let dir = std::env::temp_dir().join(format!("omni-union-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // one folder with a space in its name: union splits upstreams on spaces
+        let a = dir.join("folder with space"); let b = dir.join("second");
+        std::fs::create_dir_all(&a).unwrap(); std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("one.txt"), "1").unwrap();
+        std::fs::write(b.join("two.txt"), "2").unwrap();
+        let be = RcloneMountBackend::new(dir.join("mounts.json"), dir.join("cache")).with_config(dir.join("rclone.conf"));
+        if !be.rclone_available() { let _ = std::fs::remove_dir_all(&dir); return; } // no rclone: nothing to prove
+        let name = "omnidrive_test_union";
+        let ups = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
+        be.create_union_remote(name, &ups).unwrap();
+        let listing = be.rclone(&["ls", &format!("{name}:")]).unwrap();
+        assert!(listing.contains("one.txt"), "{listing}");
+        assert!(listing.contains("two.txt"), "{listing}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test] fn missing_rclone_graceful_and_args(){
         let dir = std::env::temp_dir().join(format!("omni-mnt-{}", std::process::id()));
         let b = RcloneMountBackend::new(dir.join("mounts.json"), dir.join("cache")).with_bin("/nonexistent/rclone-xyz-123");

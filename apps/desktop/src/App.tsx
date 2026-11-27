@@ -1,38 +1,219 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, AppInfo } from './api';
+import { ToastProvider, useToast } from './components/ui';
+import { ThemeProvider } from './components/theme';
+import {
+  IconAnalyzer,
+  IconCluster,
+  IconDashboard,
+  IconExplorer,
+  IconLicense,
+  IconLogs,
+  IconLogo,
+  IconMount,
+  IconPool,
+  IconRefresh,
+  IconScanner,
+  IconSettings,
+  IconShield,
+  IconSync,
+  IconWarning,
+} from './components/icons';
+import Dashboard from './pages/Dashboard';
+import Pools from './pages/Pools';
+import Explorer from './pages/Explorer';
+import Cluster from './pages/Cluster';
+import Mounts from './pages/Mounts';
+import Scanner from './pages/Scanner';
+import Analyzer from './pages/Analyzer';
+import Sync from './pages/Sync';
+import License from './pages/License';
+import Settings from './pages/Settings';
+import Logs from './pages/Logs';
 
-import { useEffect, useState } from 'react';
-import { api, LicenseStatus } from './api';
+type PageId =
+  | 'Dashboard'
+  | 'Pools'
+  | 'Explorer'
+  | 'Cluster'
+  | 'Mounts'
+  | 'Scanner'
+  | 'Analyzer'
+  | 'Sync'
+  | 'License'
+  | 'Settings'
+  | 'Logs';
 
-const PAGES = ['Overview','Explorer','Pools','Cluster','Mounts','Scanner','Analyzer','Sync','License','Settings / Updates','Dev Logs'] as const;
-type Page = typeof PAGES[number];
+const NAV: { group: string; items: { id: PageId; label: string; icon: any }[] }[] = [
+  {
+    group: 'Utama',
+    items: [{ id: 'Dashboard', label: 'Dashboard', icon: IconDashboard }],
+  },
+  {
+    group: 'Storage',
+    items: [
+      { id: 'Pools', label: 'Pools', icon: IconPool },
+      { id: 'Explorer', label: 'Explorer', icon: IconExplorer },
+      { id: 'Cluster', label: 'Cluster', icon: IconCluster },
+      { id: 'Mounts', label: 'Mounts', icon: IconMount },
+    ],
+  },
+  {
+    group: 'Tools',
+    items: [
+      { id: 'Scanner', label: 'Scanner', icon: IconScanner },
+      { id: 'Analyzer', label: 'Analyzer', icon: IconAnalyzer },
+      { id: 'Sync', label: 'Sync', icon: IconSync },
+    ],
+  },
+  {
+    group: 'Aplikasi',
+    items: [
+      { id: 'License', label: 'License', icon: IconLicense },
+      { id: 'Settings', label: 'Settings', icon: IconSettings },
+      { id: 'Logs', label: 'Dev Logs', icon: IconLogs },
+    ],
+  },
+];
+
+const TITLES: Record<PageId, { title: string; sub: string }> = {
+  Dashboard: { title: 'Dashboard', sub: 'Kondisi storage Anda saat ini' },
+  Pools: { title: 'Pools', sub: 'Volume gabungan dengan duplikasi' },
+  Explorer: { title: 'Explorer', sub: 'Transfer antar sumber' },
+  Cluster: { title: 'Cluster', sub: 'Volume gabungan multi-member' },
+  Mounts: { title: 'Mounts', sub: 'Drive virtual tanpa driver tambahan' },
+  Scanner: { title: 'Scanner', sub: 'SMART, surface scan, evakuasi' },
+  Analyzer: { title: 'Analyzer', sub: 'Penggunaan storage & duplikat' },
+  Sync: { title: 'Sync', sub: 'Job sinkronisasi & jadwal' },
+  License: { title: 'License', sub: 'Tier, fitur, aktivasi' },
+  Settings: { title: 'Settings', sub: 'Diagnose & pembaruan' },
+  Logs: { title: 'Dev Logs', sub: 'Log aplikasi (tier Dev)' },
+};
+
+function Shell() {
+  const [page, setPage] = useState<PageId>('Dashboard');
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [browserMode, setBrowserMode] = useState(false);
+  const { push } = useToast();
+
+  const loadInfo = async () => {
+    try {
+      setInfo(await api.appInfo());
+    } catch (e) {
+      setBrowserMode(true);
+      push('err', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  useEffect(() => {
+    loadInfo();
+  }, []);
+
+  const tier = info?.tier ?? 'FREE';
+  const tierClass = tier === 'VIP' || tier === 'DEV' ? 'gold' : tier === 'FREE' ? 'free' : '';
+
+  const content = useMemo(() => {
+    switch (page) {
+      case 'Dashboard':
+        return <Dashboard onNavigate={(p) => setPage(p as PageId)} />;
+      case 'Pools':
+        return <Pools />;
+      case 'Explorer':
+        return <Explorer />;
+      case 'Cluster':
+        return <Cluster />;
+      case 'Mounts':
+        return <Mounts />;
+      case 'Scanner':
+        return <Scanner />;
+      case 'Analyzer':
+        return <Analyzer />;
+      case 'Sync':
+        return <Sync />;
+      case 'License':
+        return <License />;
+      case 'Settings':
+        return <Settings />;
+      case 'Logs':
+        return <Logs />;
+    }
+  }, [page]);
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">
+            <IconLogo size={19} />
+          </div>
+          <div className="brand-text">
+            <b>OmniDrive</b>
+            <span>v{info?.version ?? '0.3.2'} · all-in-one storage</span>
+          </div>
+        </div>
+
+        <nav className="nav">
+          {NAV.map((g) => (
+            <div className="nav-group" key={g.group}>
+              <div className="nav-group-title">{g.group}</div>
+              {g.items.map((it) => {
+                const I = it.icon;
+                return (
+                  <button
+                    key={it.id}
+                    className={`nav-item ${page === it.id ? 'active' : ''}`}
+                    onClick={() => setPage(it.id)}
+                  >
+                    <I className="ico" />
+                    <span className="label">{it.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-foot">
+          <span className={`tier-chip ${tierClass}`}>
+            <IconShield size={12} /> {tier}
+          </span>
+          <div className="card-sub tier-note">
+            {info?.source === 'trial'
+              ? 'Masa trial aktif — semua fitur Premium terbuka.'
+              : tier === 'FREE'
+                ? 'Tier Free: 1 pool, 1 mount, analyzer read-only.'
+                : 'Semua fitur aktif.'}
+          </div>
+        </div>
+      </aside>
+
+      <header className="topbar">
+        <div>
+          <h1>{TITLES[page].title}</h1>
+        </div>
+        <div className="sub">{TITLES[page].sub}</div>
+        <div className="topbar-spacer" />
+        {browserMode && (
+          <span className="badge warn">
+            <IconWarning size={12} /> Preview browser — data tidak tersedia
+          </span>
+        )}
+        <button className="btn ghost" onClick={loadInfo} title="Muat ulang status">
+          <IconRefresh />
+        </button>
+      </header>
+
+      <main className="main">{content}</main>
+    </div>
+  );
+}
 
 export default function App() {
-  const [page, setPage] = useState<Page>('Overview');
-  const [lic, setLic] = useState<LicenseStatus | null>(null);
-  const [key, setKey] = useState('');
-  const [msg, setMsg] = useState('');
-  const [logs, setLogs] = useState<string[]>([]);
-  const [path, setPath] = useState('');
-  const [analysis, setAnalysis] = useState<string>('');
-  const [update, setUpdate] = useState<string>('');
-
-  useEffect(() => { api.licenseStatus().then((v) => v && setLic(v)); }, []);
-  const tier = lic?.tier ?? 'FREE (browser preview — jalankan di Tauri untuk status asli)';
-
-  return (<div className="layout">
-    <aside><h1>Zcus OmniDrive</h1><p className="ver">v0.2.0 · {String(tier)}</p>
-      <nav>{PAGES.map(p => <button key={p} className={p===page?'active':''} onClick={()=>setPage(p)}>{p}</button>)}</nav>
-      <p className="hint">Ringan: Tauri + Rust core, tanpa Electron. Cloud via rclone (40+ provider).</p></aside>
-    <main>
-      {page==='Overview' && <section><h2>Overview</h2><p>All-in-one: DrivePool + CloudDrive + Scanner (StableBit) dan Explorer + Cluster + Live Drive + Cloud Analyzer (Air tools). Tambahkan akun lewat <code>rclone config</code>, disk & pool lewat halaman Pools. Belum ada data yang ditampilkan di sini sampai kamu mengisinya — halaman ini tidak memakai data demo.</p></section>}
-      {page==='Explorer' && <section><h2>Explorer — dual pane</h2><p>Panel kiri = sumber, panel kanan = tujuan. Transfer cloud-to-cloud berjalan lewat rclone tanpa buffer lokal. (Daftar file dimuat dari provider di versi desktop; preview browser menampilkan kerangkanya saja.)</p><div className="panes"><div className="pane">Sumber — pilih akun/folder</div><div className="pane">Tujuan — pilih akun/folder</div></div></section>}
-      {page==='Pools' && <section><h2>Pools (DrivePool)</h2><p>Pool lokal: duplication x1/x2/x3, balancing, placement rules, hybrid pool (VIP). Free: maks 1 pool.</p></section>}
-      {page==='Cluster' && <section><h2>Cluster (Air Cluster)</h2><p>Gabung banyak akun cloud jadi satu volume. Free: 1 cluster, maks 3 akun. Premium+: unlimited.</p></section>}
-      {page==='Mounts' && <section><h2>Mounts (Air Live Drive)</h2><p>Mount nyata via <code>rclone mount</code> — WinFsp di Windows, FUSE di Linux/macOS, cache VFS full. Free: maks 1 mount aktif.</p></section>}
-      {page==='Scanner' && <section><h2>Scanner (StableBit Scanner)</h2><p>SMART via smartctl, surface scan, suhu, evakuasi otomatis dari disk rusak.</p></section>}
-      {page==='Analyzer' && <section><h2>Analyzer (Air Cloud Analyzer)</h2><input placeholder="Path folder lokal" value={path} onChange={e=>setPath(e.target.value)}/><button onClick={async()=>{ const r = await api.analyzePath(path); setAnalysis(r ?? 'Hanya tersedia di aplikasi Tauri.'); }}>Analyze</button><pre>{analysis}</pre><p>Free: read-only. Premium+: cleanup / hapus dari analyzer.</p></section>}
-      {page==='Sync' && <section><h2>Sync & Scheduler</h2><p>Mode Mirror / Bidirectional / Backup, conflict rule, jadwal cron 5-field dijalankan daemon (<code>omnidrive daemon</code>). Scheduler = Premium+.</p></section>}
-      {page==='License' && <section><h2>License</h2><p>Tier aktif: <b>{String(tier)}</b> · Sumber: {lic?.source ?? '-'}</p><p>Free (trial 14 hari rasa Premium) · Premium · VIP (5 device, hybrid, remote, priority updates) · Dev (semua + logs).</p><input placeholder="OMNI-TIER-EXPIRY-DEVICES-SIG" value={key} onChange={e=>setKey(e.target.value)}/><button onClick={async()=>{ const r = await api.activateLicense(key); setMsg(r ?? 'Aktivasi hanya di aplikasi Tauri.'); }}>Activate</button><p>{msg}</p></section>}
-      {page==='Settings / Updates' && <section><h2>Settings / Updates</h2><p>Update dicek otomatis tiap startup + manual di sini (alur lengkap: UPDATE.md). VIP/Dev mendapat channel priority/beta.</p><button onClick={async()=>{ const r = await api.checkUpdate(); setUpdate(r ?? 'Cek update hanya di aplikasi Tauri.'); }}>Check for updates</button><pre>{update}</pre></section>}
-      {page==='Dev Logs' && <section><h2>Dev Logs (Dev tier only)</h2><button onClick={async()=>{ const r = await api.listLogs(100); setLogs(r ?? []); }}>Load logs</button>{logs.length===0 ? <p>Tidak ada log / tier bukan Dev. Full logs memang khusus Dev sesuai desain lisensi.</p> : <pre>{logs.join('\n')}</pre>}</section>}
-    </main></div>);
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <Shell />
+      </ToastProvider>
+    </ThemeProvider>
+  );
 }

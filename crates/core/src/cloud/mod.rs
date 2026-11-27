@@ -1,4 +1,4 @@
-pub mod cache; pub mod crypto;
+pub mod cache; pub mod config; pub mod crypto;
 use crate::{OmniError, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -53,30 +53,66 @@ impl StorageProvider for LocalProvider {
 
 // ---------- RcloneProvider (subprocess, no OAuth of our own) ----------
 #[derive(Debug, Clone)]
-pub struct RcloneProvider { name: String, remote: String, bin: String, capacity: u64 }
+pub struct RcloneProvider { name: String, remote: String, bin: String }
 impl RcloneProvider {
-    pub fn new(remote: impl Into<String>) -> Self { let r = remote.into(); Self { name: r.clone(), remote: r, bin: "rclone".into(), capacity: 0 } }
+    pub fn new(remote: impl Into<String>) -> Self { let r = remote.into(); let bin = crate::tools::rclone_bin().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "rclone".into()); Self { name: r.clone(), remote: r, bin } }
+    pub fn bin(&self) -> &str { &self.bin }
     fn run(&self, args: &[&str]) -> Result<String> {
-        let out = Command::new(&self.bin).args(args).output().map_err(|e| OmniError::External(format!("rclone not runnable ({e}); install rclone and configure remotes with `rclone config`")))?;
+        let mut cmd = Command::new(&self.bin); cmd.args(args);
+        for (k, v) in crate::tools::rclone_env() { cmd.env(k, v); }
+        let out = cmd.output().map_err(|e| OmniError::External(format!("rclone not runnable ({e}); the bundled rclone should sit next to the app — check Settings > Diagnose")))?;
         if !out.status.success() { return Err(OmniError::External(format!("rclone {:?} failed: {}", args.first(), String::from_utf8_lossy(&out.stderr)))); }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
     fn target(&self, p: &str) -> String { format!("{}:{}", self.remote, p.trim_start_matches('/')) }
+    /// (total, free) bytes of the remote, straight from the provider.
+    fn about(&self) -> Result<(u64, u64)> {
+        let txt = self.run(&["about", "--json", &self.remote])?;
+        #[derive(Deserialize)] struct A { #[serde(default)] total: u64, #[serde(default)] free: u64 }
+        let a: A = serde_json::from_str(&txt)?;
+        Ok((a.total, a.free))
+    }
 }
 impl StorageProvider for RcloneProvider {
     fn name(&self) -> &str { &self.name }
     fn list(&self, prefix: &str) -> Result<Vec<Entry>> {
-        let txt = self.run(&["lsjson", "--recursive", &self.target(prefix)])?;
-        #[derive(Deserialize)] struct R { #[serde(rename="Path")] path: String, #[serde(rename="Size")] size: i64, #[serde(rename="IsDir")] is_dir: bool }
+        // --hash asks the provider for its own checksum: no download, no local hashing
+        let txt = self.run(&["lsjson", "--recursive", "--hash", &self.target(prefix)])?;
+        #[derive(Deserialize)] struct H {
+            #[serde(rename="md5", default)] md5: Option<String>,
+            #[serde(rename="sha1", default)] sha1: Option<String>,
+            #[serde(rename="sha256", default)] sha256: Option<String>,
+        }
+        #[derive(Deserialize)] struct R {
+            #[serde(rename="Path")] path: String,
+            #[serde(rename="Size")] size: i64,
+            #[serde(rename="IsDir")] is_dir: bool,
+            #[serde(rename="ModTime", default)] mod_time: Option<String>,
+            #[serde(rename="Hashes", default)] hashes: Option<H>,
+        }
         let raw: Vec<R> = serde_json::from_str(&txt)?;
-        Ok(raw.into_iter().map(|r| Entry { path: r.path, size: if r.size < 0 { 0 } else { r.size as u64 }, is_dir: r.is_dir, modified_secs: None, hash: None }).collect())
+        Ok(raw.into_iter().map(|r| Entry {
+            path: r.path,
+            size: if r.size < 0 { 0 } else { r.size as u64 },
+            is_dir: r.is_dir,
+            modified_secs: r.mod_time.as_deref().and_then(crate::rfc3339_to_unix),
+            hash: r.hashes.and_then(|h| h.md5.or(h.sha1).or(h.sha256)),
+        }).collect())
     }
     fn stat(&self, path: &str) -> Result<Entry> { self.list(path)?.into_iter().next().ok_or_else(|| OmniError::NotFound(path.into())) }
     fn read(&self, path: &str) -> Result<Vec<u8>> { let tmp = std::env::temp_dir().join(format!("omni-{}-{}", std::process::id(), path.replace('/', "_"))); self.run(&["copyto", &self.target(path), &tmp.to_string_lossy()])?; let d = std::fs::read(&tmp)?; let _ = std::fs::remove_file(tmp); Ok(d) }
     fn write(&self, path: &str, data: &[u8]) -> Result<()> { let tmp = std::env::temp_dir().join(format!("omni-up-{}-{}", std::process::id(), path.replace('/', "_"))); std::fs::write(&tmp, data)?; let r = self.run(&["copyto", &tmp.to_string_lossy(), &self.target(path)]); let _ = std::fs::remove_file(tmp); r.map(|_| ()) }
     fn delete(&self, path: &str) -> Result<()> { self.run(&["deletefile", &self.target(path)]).map(|_| ()) }
-    fn total_space(&self) -> u64 { self.capacity }
-    fn free_space(&self) -> u64 { 0 } // unknown until `rclone about` is parsed in UI layer; honest 0
+    fn total_space(&self) -> u64 { self.about().map(|(t, _)| t).unwrap_or(0) }
+    fn free_space(&self) -> u64 { self.about().map(|(_, f)| f).unwrap_or(0) } // 0 when the provider has no quota info
 }
+/// Names of the configured remotes (without the trailing colon).
+pub fn rclone_remotes() -> Vec<String> {
+    crate::sources::discover_rclone_remotes()
+        .into_iter()
+        .map(|s| s.target)
+        .collect()
+}
+
 #[cfg(test)] mod tests { use super::*; #[test] fn local_roundtrip(){ let d=std::env::temp_dir().join(format!("omni-lp-{}",std::process::id())); let p=LocalProvider::new("t",d.clone(),1000); p.write("a/b.txt",b"hello").unwrap(); assert_eq!(p.read("a/b.txt").unwrap(),b"hello"); assert_eq!(p.stat("a/b.txt").unwrap().size,5); assert!(p.free_space()<1000); p.delete("a/b.txt").unwrap(); let _=std::fs::remove_dir_all(d); }
 #[test] fn rclone_missing_is_graceful(){ let p=RcloneProvider::new("nope"); let e=p.list(""); assert!(e.is_err()); } }

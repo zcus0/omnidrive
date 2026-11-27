@@ -12,3 +12,9 @@ latest.json
 *.key
 *.pem
 omnidrive.key
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+
+# Tool binaries bundled into the installer (fetched by scripts/fetch-optional-tools.*)
+apps/desktop/src-tauri/resources/tools/

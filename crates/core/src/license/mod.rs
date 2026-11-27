@@ -144,7 +144,23 @@ pub fn trial_status(path: &Path, now: u64) -> TrialStatus {
     let elapsed_days = now.saturating_sub(st.first_run_unix) / 86400;
     if elapsed_days >= TRIAL_DAYS { TrialStatus::Expired } else { TrialStatus::Active{ days_left: TRIAL_DAYS - elapsed_days } }
 }
-pub fn default_data_dir() -> PathBuf { let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into()); PathBuf::from(home).join(".omnidrive") }
+/// Folder data aplikasi.
+///
+/// On Windows `USERPROFILE` wins: `HOME` is often set to a POSIX-style path
+/// (e.g. `/c/Users/me` inside Git Bash), which would resolve to
+/// `C:\c\Users\me` and split the state between CLI and desktop app.
+pub fn default_data_dir() -> PathBuf {
+    let home = if cfg!(windows) {
+        std::env::var("USERPROFILE")
+            .or_else(|_| std::env::var("HOME"))
+            .unwrap_or_else(|_| ".".into())
+    } else {
+        std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_else(|_| ".".into())
+    };
+    PathBuf::from(home).join(".omnidrive")
+}
 pub fn resolve_effective(license_path: &Path, trial_path: &Path, now: u64) -> EffectiveLicense {
     if let Some(key) = load_license_key(license_path) { if let Ok(info) = verify_key(&key, now) { return EffectiveLicense{ tier: info.tier, source: "license-key".into(), expiry_unix: info.expiry_unix, device_limit: info.device_limit }; } }
     match trial_status(trial_path, now) { TrialStatus::Active{..} => EffectiveLicense{ tier: Tier::Trial, source: "trial".into(), expiry_unix: 0, device_limit: 2 }, _ => EffectiveLicense{ tier: Tier::Free, source: "free".into(), expiry_unix: 0, device_limit: 1 } }

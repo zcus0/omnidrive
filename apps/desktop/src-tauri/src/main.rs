@@ -1,25 +1,170 @@
-//! Tauri v2 shell — thin commands over omnidrive-core.
+//! Tauri v2 shell — thin command layer over `omnidrive-core`.
+//!
+//! The UI is React (apps/desktop/src); every action goes through the
+//! commands in `commands.rs`.
+
+// Release builds must not open a console window behind the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use omnidrive_core::analyzer::Analysis;
-use omnidrive_core::license::{self, FeatureGate};
-use omnidrive_core::logging;
-use omnidrive_core::pool::LocalPool;
-use omnidrive_core::sync::{ConflictRule, SyncEngine, SyncJob, SyncMode};
-use std::path::PathBuf;
-fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
-fn lic_paths() -> (PathBuf, PathBuf) { let d = license::default_data_dir(); (d.join("license.json"), d.join("trial.json")) }
-#[tauri::command] fn pool_list(dirs: Vec<String>) -> Result<String, String> { let mut p = LocalPool::new("ui-pool"); for (i, d) in dirs.iter().enumerate() { p.add_disk(format!("disk{i}"), d, 1_000_000_000).map_err(|e| e.to_string())?; } Ok(serde_json::to_string(&p.disks.iter().map(|d| serde_json::json!({"id":d.id,"path":d.path,"free":d.free(),"damaged":d.damaged})).collect::<Vec<_>>()).unwrap()) }
-#[tauri::command] fn sync_run(source: String, dest: String) -> Result<String, String> { let r = SyncEngine::run(&SyncJob { name: "ui".into(), source: source.into(), dest: dest.into(), mode: SyncMode::Mirror, conflict: ConflictRule::NewestWins, schedule_cron: None }).map_err(|e| e.to_string())?; Ok(format!("{r:?}")) }
-#[tauri::command] fn analyze_path(path: String) -> Result<String, String> { let a = Analysis::from_local(&PathBuf::from(path), true).map_err(|e| e.to_string())?; Ok(serde_json::json!({"files":a.files.len(),"bytes":a.total_bytes,"by_ext":a.by_ext,"duplicates":a.duplicates().len()}).to_string()) }
-#[tauri::command] fn license_status() -> Result<serde_json::Value, String> { let (lp, tp) = lic_paths(); let eff = license::resolve_effective(&lp, &tp, now()); let f = license::features_for(eff.tier); let l = license::limits_for(eff.tier);
-  Ok(serde_json::json!({"tier": eff.tier.as_str(), "source": eff.source, "expiry_unix": eff.expiry_unix,
-    "features": {"encryption":f.encryption,"scheduler":f.scheduler,"sync_full":f.sync_full,"analyzer_write":f.analyzer_write,"hybrid_pool":f.hybrid_pool,"remote_control":f.remote_control,"logs":f.logs,"priority_updates":f.priority_updates},
-    "limits": {"max_accounts_per_provider":l.max_accounts_per_provider,"max_simultaneous_transfers":l.max_simultaneous_transfers,"max_pools":l.max_pools,"max_clusters":l.max_clusters,"max_accounts_per_cluster":l.max_accounts_per_cluster,"max_mounts":l.max_mounts,"max_devices":l.max_devices,"analyzer_read_only":l.analyzer_read_only}})) }
-#[tauri::command] fn activate_license(key: String) -> Result<String, String> { let (lp, _) = lic_paths(); let info = license::verify_key(&key, now()).map_err(|e| e.to_string())?; license::save_license(&lp, &key, now()).map_err(|e| e.to_string())?; Ok(format!("activated tier={} expiry={} devices={}", info.tier.as_str(), info.expiry_unix, info.device_limit)) }
-/// HONEST STUB: returns NotConfigured until the Tauri signer keypair is
-/// generated and the placeholder pubkey in tauri.conf.json is replaced,
-/// and tauri-plugin-updater is enabled (steps in UPDATE.md). It never
-/// pretends an update check happened.
-#[tauri::command] fn check_update() -> Result<String, String> { Ok(serde_json::json!({"status":"not_configured","message":"Auto-update endpoint is configured in tauri.conf.json but the signer pubkey is still a PLACEHOLDER. Generate the keypair and enable tauri-plugin-updater per UPDATE.md before release.","endpoint":"https://github.com/zcus0/omnidrive/releases/latest/download/latest.json"}).to_string()) }
-#[tauri::command] fn list_logs(n: usize) -> Result<Vec<String>, String> { let (lp, tp) = lic_paths(); let eff = license::resolve_effective(&lp, &tp, now()); let gate = FeatureGate::new(eff.tier); let log = license::default_data_dir().join("omnidrive.log"); logging::read_logs_gated(&gate, &log, n).map_err(|e| e.to_string()) }
-fn main() { tauri::Builder::default().invoke_handler(tauri::generate_handler![pool_list, sync_run, analyze_path, license_status, activate_license, check_update, list_logs]).run(tauri::generate_context!()).expect("error while running OmniDrive desktop"); }
+
+mod commands;
+mod state;
+
+use omnidrive_core::license;
+use state::AppState;
+use std::sync::Arc;
+
+/// Prepare the runtime before the webview starts.
+///
+/// * Tells the core where the bundled resources (rclone, smartctl) live.
+/// * Makes sure `WebView2Loader.dll` sits next to the executable — with the
+///   GNU toolchain it is not linked in, and the webview refuses to start
+///   without it ("WebView2Loader.dll was not found").
+fn prepare_runtime() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(dir) = exe.parent() else { return };
+
+    // Resource directory: on Windows it is the folder of the executable.
+    let resource_dir = dir.join("resources");
+    std::env::set_var("OMNIDRIVE_RESOURCE_DIR", &resource_dir);
+
+    // Let Windows find DLLs that ship in the resource folder as well.
+    add_dll_search_dir(&resource_dir);
+    add_dll_search_dir(dir);
+
+    let loader = dir.join("WebView2Loader.dll");
+    if loader.exists() {
+        return;
+    }
+    for candidate in [
+        resource_dir.join("WebView2Loader.dll"),
+        dir.join("WebView2Loader.dll"),
+    ] {
+        if candidate.is_file() {
+            if let Err(e) = std::fs::copy(&candidate, &loader) {
+                eprintln!("could not place WebView2Loader.dll next to the app: {e}");
+            }
+            return;
+        }
+    }
+}
+
+/// Add a folder to the DLL search path (Windows only, no-op elsewhere).
+#[cfg(windows)]
+fn add_dll_search_dir(path: &std::path::Path) {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetDllDirectoryW(lp_path_name: *const u16) -> i32;
+    }
+    let wide: Vec<u16> = path
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is NUL terminated.
+    unsafe {
+        SetDllDirectoryW(wide.as_ptr());
+    }
+}
+
+#[cfg(not(windows))]
+fn add_dll_search_dir(_path: &std::path::Path) {}
+
+fn main() {
+    prepare_runtime();
+
+    // First run: start the 14 day trial so the app is usable immediately.
+    let dir = license::default_data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let trial_path = dir.join("trial.json");
+    if !trial_path.exists() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = license::trial_start(&trial_path, now);
+    }
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Ok(dir) = app.path().resource_dir() {
+                std::env::set_var("OMNIDRIVE_RESOURCE_DIR", dir);
+            }
+            Ok(())
+        })
+        .manage(Arc::new(AppState::default()))
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::dashboard,
+            commands::pool_list,
+            commands::pool_get,
+            commands::pool_create,
+            commands::pool_delete,
+            commands::pool_add_disk,
+            commands::pool_remove_disk,
+            commands::pool_set_quota,
+            commands::pool_migrate_disk,
+            commands::pool_enforce_quotas,
+            commands::pool_set_folder_rules,
+            commands::pool_set_duplication,
+            commands::pool_set_rules,
+            commands::pool_files,
+            commands::pool_verify,
+            commands::pool_repair,
+            commands::pool_rebalance,
+            commands::pool_delete_file,
+            commands::pool_import,
+            commands::drive_list,
+            commands::drive_mount,
+            commands::drive_mount_pool,
+            commands::drive_mount_member,
+            commands::drive_unmount,
+            commands::source_list,
+            commands::source_add,
+            commands::source_remove,
+            commands::source_discover,
+            commands::explorer_list,
+            commands::explorer_mkdir,
+            commands::explorer_delete,
+            commands::explorer_rename,
+            commands::explorer_copy,
+            commands::cluster_list,
+            commands::cluster_create,
+            commands::cluster_add_member,
+            commands::cluster_remove_member,
+            commands::cluster_delete,
+            commands::scanner_disks,
+            commands::scanner_surface_start,
+            commands::scanner_progress,
+            commands::scanner_surface,
+            commands::scanner_evacuate,
+            commands::analyzer_run,
+            commands::analyzer_remove_duplicates,
+            commands::analyzer_remove_duplicate_paths,
+            commands::sync_list,
+            commands::sync_save,
+            commands::sync_delete,
+            commands::sync_run,
+            commands::sync_history,
+            commands::license_status,
+            commands::activate_license,
+            commands::check_update,
+            commands::list_logs,
+            commands::mount_kinds,
+            commands::rclone_providers,
+            commands::rclone_create_remote,
+            commands::rclone_authorize_start,
+            commands::rclone_authorize_status,
+            commands::rclone_authorize_cancel,
+            commands::open_url,
+            commands::rclone_remotes,
+            commands::tool_status,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running OmniDrive desktop");
+}

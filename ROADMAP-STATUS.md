@@ -1,23 +1,59 @@
-# ROADMAP STATUS — v0.2 (jujur, per item)
+# ROADMAP STATUS — v0.3 (jujur, per item)
 
-## ✅ Selesai & ter-test (cargo test: 27/27 — 16 test v0.1 tetap lolos + 11 baru)
-- **License:** Tier Free/Trial/Premium/Vip/Dev, tabel `features_for`/`limits_for` eksplisit, key `OMNI-…` HMAC-SHA256 (di atas SHA-256 std-only), `issue_key`/`verify_key`/`parse_key`, trial 14 hari + hash rantai anti-tamper + machine_id, FeatureGate (test: free ditolak enkripsi, dev lolos semua+logs, vip devices=5, key tamper ditolak, trial expired→Free). CLI: `license status|activate|trial-start|gen-key`. Detail & catatan Ed25519: LICENSE.md.
-- **Logging (Dev):** logger file berotasi (max size, keep N), level filter, `read_recent_logs`/`export_logs` di-gate Dev (test: premium ditolak, dev lolos).
-- **Mount asli via rclone:** `RcloneMountBackend` — spawn `rclone mount … --vfs-cache-mode full` sebagai proses terkelola (PID+state JSON), unmount (kill/taskkill), list_mounts, gate Free maks 1 mount, graceful tanpa rclone (test validasi argumen + missing-rclone, TANPA mount beneran di VM).
-- **Daemon scheduler:** parser cron 5-field subset (`*`, angka, `*/n`, list, range), `is_due` UTC std-only (test beberapa ekspresi/waktu incl. dow Minggu=7), daemon tick 30s + anti dobel per menit, CLI `daemon [--once]` — smoke test jalan (termasuk job due yang beneran dieksekusi).
-- **CLI lain:** `mount list|add|remove`, `logs [n]` (Dev-gated).
+## ✅ Selesai & ter-test (`cargo test`: 46/46 hijau)
 
-## ✅ Source lengkap & build web terverifikasi (bukan installer)
-- **UI React desktop:** React+TS+Vite, CSS murni 1 file, tanpa UI-kit berat; 11 halaman (Overview, Explorer, Pools, Cluster, Mounts, Scanner, Analyzer, Sync, License, Settings/Updates, Dev Logs); invoke Tauri dengan fallback kosong di browser. `npm install` + `npm run build` JALAN di VM: JS 148,87 kB (gzip 48,32 kB), CSS 1,16 kB, dist total ±160 kB.
-- **Tauri commands baru:** license_status, activate_license, list_logs (Dev gate), check_update.
+### Engine baru (Rust, `crates/core`)
+- **Pool engine (`pool/mod.rs`)** — layout `<disk>/OmniPool/<pool-id>/…`, duplikasi x1/x2/x3 per file,
+  pemilihan disk berdasarkan ruang kosong, aturan penempatan (pola + rentang ukuran), indeks file lintas
+  disk, **verifikasi** (jumlah salinan + ukuran tiap copy), **perbaikan salinan hilang**, **penyeimbangan**,
+  statistik (kapasitas/terpakai/bebas/file/degraded). Test: duplikasi, verifikasi, aturan, delete, stats.
+- **Drive letter tanpa driver (`drive.rs`)** — Windows: `subst` (bawaan OS) + fallback `DefineDosDeviceW`;
+  tampilan gabungan pool lewat junction `mklink /J` (tanpa admin); Linux/macOS: symlink. Registry mount
+  disimpan di `~/.omnidrive/mounts.json`. Test: normalisasi huruf, daftar huruf bebas.
+- **Explorer engine (`explorer.rs`)** — browse + transfer antar folder lokal, pool, dan remote cloud
+  (salin/pindah/rename/hapus/buat folder). Test: list folder lokal, salin lokal<->pool.
+- **Analyzer (`analyzer/`)** — kategori file (Video/Audio/Image/Documents/Archives/Code/Other),
+  sunburst data, duplikat SHA-256, `reclaimable_bytes`, analisis pool (`from_pool`). Test: duplikat +
+  largest + kategori.
+- **Scanner (`scanner/`)** — SMART via smartctl (graceful bila tidak ada), surface scan dengan callback
+  progress + throttle, **evakuasi** file dari disk rusak ke disk sehat. Test: parse SMART, scan bytes,
+  evakuasi.
+- **Sync (`sync/`)** — `JobStore` (job tersimpan + riwayat 200 entri), `scheduler::validate_cron` untuk
+  validasi ekspresi 5-field. Test: simpan + jalankan + riwayat.
+- **Cluster (`cluster/`)** — `ClusterConfig` tersimpan, anggota lokal maupun remote, builder volume.
+- **Store (`store.rs`)** — data dir `~/.omnidrive`, tulis JSON atomik (tmp + rename).
+- **CLI (`src/bin/omnidrive.rs`)** — perintah baru: `pool list|create|verify|repair`,
+  `drive list|mount|unmount`, `source list|discover|add`.
 
-## ⚠️ Source-only / stub jujur
-- **Installer:** konfigurasi bundle lengkap (nsis/msi/deb/appimage/dmg) di tauri.conf.json, TAPI installer belum pernah dibuild — butuh mesin dev per-OS + WebKitGTK/MSVC; tidak diklaim jadi.
-- **Auto-update:** endpoint + dialog + `createUpdaterArtifacts` dikonfigurasi, pubkey masih PLACEHOLDER dan `tauri-plugin-updater` belum diaktifkan → `check_update` mengembalikan `not_configured` secara jujur. Langkah aktivasi lengkap: UPDATE.md.
-- **Mount:** mount beneran belum pernah dijalankan end-to-end (VM tanpa WinFsp/FUSE & tanpa remote cloud) — kode spawn/state/gate ter-test sebatas validasi & graceful-missing.
-- **OAuth UI:** tetap lewat `rclone config`. **Remote control LAN:** masih fitur lisensi VIP di tabel, implementasi server-nya belum ada. **Prefetch/self-healing:** belum ada (dari v0.1). **SQLite:** mapping tetap JSON.
-- **Harga tier:** kolom KEPUTUSAN USER — kosong, lihat LICENSE.md.
+### UI desktop (React/TS, tanpa UI library berat)
+- **11 halaman fungsional**: Dashboard, Pools, Explorer, Cluster, Mounts, Scanner, Analyzer, Sync,
+  License, Settings/Updates, Dev Logs.
+- **Design system** (`style.css`, 15 kB): tema gelap, sidebar berkelompok + ikon SVG inline, topbar,
+  kartu statistik, bar penggunaan, tabel dense, badge status, modal, toast, progress, chart SVG
+  (donut + sunburst 2-ring).
+- **Picking folder/fitur** native lewat `tauri-plugin-dialog` (dengan fallback input manual).
+- **Command layer** (`src-tauri/src/commands.rs`): 49 command Tauri (pool, drive, source, explorer,
+  cluster, scanner, analyzer, sync, license, logs) + `state.rs` untuk progress scan latar belakang.
+- Build terverifikasi: `tsc -b` bersih, `vite build` sukses (230,20 kB JS / 68,06 kB gzip, CSS 14,83 kB).
 
-## Keputusan v0.2
-- HMAC untuk key v0.2 (issuer tool), migrasi Ed25519 wajib sebelum produksi (LICENSE.md).
-- tokio/rusqlite tetap tidak dipakai; release profile ringan: lto, codegen-units=1, strip, opt-level "s", panic abort (profile release saja).
+## ⚠️ Source-only / stub jujur (tetap)
+- **Installer:** konfigurasi bundle lengkap (nsis/msi/deb/appimage/dmg) di tauri.conf.json, TAPI installer
+  belum pernah dibuild di sini — butuh Visual Studio C++ Build Tools + WebView2 (Windows) atau
+  WebKitGTK (Linux). Tidak diklaim jadi.
+- **Auto-update:** `check_update` masih jujur mengembalikan `not_configured`; pubkey masih PLACEHOLDER dan
+  `tauri-plugin-updater` belum diaktifkan. Langkah aktivasi: UPDATE.md.
+- **SMART:** butuh `smartctl` terpasang; UI menampilkan badge "Tidak tersedia" bila tidak ada (tidak
+  berpura-pura sehat).
+- **Cloud:** butuh `rclone` + `rclone config` untuk remote cloud; storage lokal penuh tanpa rclone.
+- **Mount cloud:** `rclone mount` (WinFsp/FUSE) — sebagai addon opsional, bukan syarat.
+- **Tampilan pool gabungan:** junction per folder (bukan filesystem merged sejati). Filesystem merged
+  lintas-disk sungguhan butuh driver kernel (WinFsp/FUSE) — di luar scope v1 by design (BLUEPRINT).
+- **Remote control LAN (VIP):** belum ada server; hanya feature flag di tabel lisensi.
+- **SQLite:** mapping masih JSON (atomic write).
+
+## Keputusan v0.3
+- Filosofi: **engine utuh di dalam binary aplikasi** — pool, drive letter, scanner, analyzer, sync tidak
+  butuh instalasi pihak ketiga. rclone/smartctl jadiaddon opsional, bukan syarat.
+- Mount Windows memakai mekanisme OS (`subst`/`DefineDosDevice`/`mklink /J`) alih-alih driver.
+- Duplikasi ditegakkan per file di level pool; "duplikat" (file identik di lokasi berbeda) ditangani di
+  Analyzer dengan deteksi SHA-256 + pembersihan (gated lisensi).

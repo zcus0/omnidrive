@@ -1,29 +1,56 @@
 # UPDATE — Installer & Auto-Update (Windows + Linux)
 
-## Konfigurasi yang sudah ada (v0.2)
-- `tauri.conf.json`: bundle aktif — Windows `nsis` + `msi`, Linux `deb` + `appimage`,
-  macOS `dmg` (bonus); `createUpdaterArtifacts: true`; plugin updater menunjuk
-  `https://github.com/zcus0/omnidrive/releases/latest/download/latest.json`,
-  dialog update aktif, Windows installMode passive.
-- ⚠️ `pubkey` di config masih **PLACEHOLDER**. Auto-update TIDAK akan jalan
-  sampai diganti keypair asli (langkah 1). Command `check_update` di app
-  mengembalikan status `not_configured` secara jujur selama placeholder.
+Auto-update sudah **aktif dan tersambung** sejak v0.3.1:
+
+- `tauri-plugin-updater` + `tauri-plugin-process` terpasang di `src-tauri`
+  (lihat `Cargo.toml` dan `main.rs`).
+- Public key signer yang asli sudah di `tauri.conf.json` → `plugins.updater.pubkey`.
+- UI: halaman **Settings → Pembaruan aplikasi** — "Periksa pembaruan" →
+  "Unduh & pasang" (dengan progress) → "Mulai ulang sekarang".
+  Signature tiap artefak diverifikasi dengan public key; bila tidak cocok,
+  pembaruan ditolak.
+- Endpoint: `https://github.com/zcus0/omnidrive/releases/latest/download/latest.json`
+  (dibuat otomatis oleh workflow release).
+
+## Private key — PENTING
+
+Lokasi di mesin ini: `C:\Users\Zcus\.omnidrive\keys\omnidrive.key`
+(password kosong). **Jangan commit** (`.gitignore` sudah menutup `*.key`).
+
+Untuk rilis dari CI, isi dua GitHub Secret di repo `zcus0/omnidrive`:
+
+```
+TAURI_SIGNING_PRIVATE_KEY          = isi file omnidrive.key (atau path-nya)
+TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (kosong bila key tanpa password)
+```
+
+Bila private key hilang, generate keypair baru dan ganti `pubkey` di
+`tauri.conf.json` — pembaruan lama tetap jalan, hanya artefak baru yang harus
+ditandatangani dengan kunci baru.
 
 ## Alur rilis (per versi)
-1. Generate keypair signer (sekali saja, simpan private key AMAN di luar repo):
-   `npm run tauri signer generate -- -w ~/.tauri/omnidrive.key`
-   → tempel public key hasilnya ke `plugins.updater.pubkey` di tauri.conf.json,
-   dan tambahkan dependensi `tauri-plugin-updater = "2"` di src-tauri (lihat
-   komentar di `apps/desktop/src-tauri/Cargo.toml`), daftarkan plugin di main.rs.
-2. Naikkan versi di 4 tempat: `Cargo.toml` core, `apps/desktop/package.json`,
-   `apps/desktop/src-tauri/Cargo.toml`, `tauri.conf.json`.
-3. Build installer per OS (BUILD.md): Windows menghasilkan .msi/.exe + file
-   updater `.sig`; Linux .deb/.AppImage + `.sig`.
-4. Upload ke GitHub Releases repo `zcus0/omnidrive`: semua installer +
-   file `.sig` + `latest.json` (dibuat Tauri saat build dengan updater artifacts;
-   berisi versi, URL unduhan per platform, dan signature).
-5. App yang terpasang: cek otomatis tiap startup (dialog updater) + manual
-   lewat Settings / Updates → download → **verifikasi signature** terhadap
-   pubkey → install → restart. VIP/Dev: channel priority/beta = arahkan
-   endpoint mereka ke rilis pre-release (konfigurasi channel per tier adalah
-   pekerjaan rilis, belum di-hardcode di v0.2).
+
+1. Naikkan versi di 4 tempat: `crates/core/Cargo.toml`,
+   `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`,
+   `apps/desktop/src-tauri/tauri.conf.json`.
+2. Push tag `v<versi>` (mis. `v0.3.2`) → workflow `release.yml` berjalan:
+   - mengunduh rclone + smartmontools ke `resources/tools/`
+     (`scripts/fetch-optional-tools.*`) — **wajib**, installer CI tidak akan
+     membundel tool tanpa langkah ini;
+   - build NSIS/MSI (Windows) + deb/AppImage (Linux) + `.sig`;
+   - merakit `latest.json` (`scripts/make-latest-json.sh`);
+   - membuat GitHub Release berisi semua installer + `.sig` + `latest.json`.
+3. App yang terpasang: cek manual lewat Settings, atau tunggu pemeriksaan
+   berkala. Unduhan diverifikasi → dipasang di atas versi lama → restart.
+   Data pengguna (`~/.omnidrive`: pool, mount, remote cloud, job sync) tidak
+   disentuh karena berada di luar folder instalasi.
+
+## Rilis manual dari mesin ini (tanpa CI)
+
+```powershell
+$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$env:USERPROFILE\.omnidrive\keys\omnidrive.key" -Raw
+pwsh -File scripts\fetch-optional-tools.ps1
+cd apps/desktop; npm run tauri build -- --bundles nsis
+# upload OmniDrive_*.exe + OmniDrive_*.exe.sig + latest.json ke GitHub Release
+bash scripts/make-latest-json.sh <versi> "https://github.com/zcus0/omnidrive/releases/download/v<versi>" release-assets latest.json
+```

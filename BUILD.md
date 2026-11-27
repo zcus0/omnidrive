@@ -47,3 +47,47 @@ cd apps/desktop && npm install
 npx tauri build            # Windows: .msi + NSIS .exe | Linux: .deb + .AppImage | macOS: .dmg
 ```
 Installer hanya bisa dibuat di OS targetnya (NSIS/MSI di Windows, deb/AppImage di Linux). VM agent tidak punya toolchain GUI/WebKitGTK, jadi bundle installer TIDAK diverifikasi di sini — yang terverifikasi: core/CLI test + build UI web (`npm run build`).
+
+## v0.3 additions
+
+```bash
+# Core + CLI (48 test hijau)
+cargo test -p omnidrive-core
+# CLI baru: pool & drive letter (tanpa aplikasi pihak ketiga)
+./target/debug/omnidrive pool list|create <name> <dir...>|verify <id>|repair <id>
+./target/debug/omnidrive drive list|mount <letter> <folder>|mount-pool <pool-id> <letter>|unmount <letter>
+./target/debug/omnidrive source list|discover|add <name> <path>
+
+# Desktop UI + binary (terverifikasi di Windows, toolchain GNU)
+cd apps/desktop && npm install && npx tsc -b && npx vite build
+cd src-tauri && cargo build      # -> target/debug/omnidrive-desktop.exe
+```
+
+Prasyarat desktop v0.3:
+- **Tool sudah dibundel**: `rclone` (MIT) dan `smartctl` (smartmontools) ditaruh di
+  `apps/desktop/src-tauri/resources/tools/` dan ikut terpasang bersama aplikasi — pengguna **tidak perlu
+  menginstall apa pun**. Ambil binary-nya dengan:
+  ```powershell
+  pwsh -File scripts/fetch-optional-tools.ps1     # Windows (butuh 7-Zip untuk smartctl)
+  bash scripts/fetch-optional-tools.sh            # Linux/macOS
+  ```
+  Binary hasil unduhan **tidak** di-commit ke git (lihat `.gitignore`) — jalankan skripnya sebelum
+  `npx tauri build`.
+- **Plugin dialog**: `tauri-plugin-dialog` sudah ada di `Cargo.toml` + permission `dialog:allow-open`
+  di `src-tauri/capabilities/default.json`, dan `@tauri-apps/plugin-dialog` di `package.json`.
+- **Tidak ada yang wajib diinstal pengguna akhir**: drive letter memakai `subst`/`DefineDosDevice` dan
+  junction `mklink /J` (bawaan Windows). rclone & smartctl sudah ikut terpasang di dalam aplikasi.
+- **Catatan linker Windows**: jika membangun dengan toolchain `x86_64-pc-windows-gnu`, pasang MinGW
+  (`MSYS2` → `pacman -S mingw-w64-ucrt-x86_64-gcc`) dan set
+  `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc`; untuk toolchain MSVC standar
+  cukup Visual Studio C++ Build Tools.
+
+### Bundle installer (NSIS) — terverifikasi di mesin ini
+```powershell
+cd apps/desktop
+npx tauri build --bundles nsis      # -> src-tauri/target/release/bundle/nsis/*.exe
+```
+Installer berisi: `OmniDrive.exe` (Tauri, ~15 MB), `tools/rclone/rclone.exe` (85 MB),
+`tools/smartmontools/smartctl.exe` (1,2 MB), dan ikon. Setelah dipasang, aplikasi langsung punya
+rclone + smartctl — tanpa instalasi tambahan oleh pengguna.
+

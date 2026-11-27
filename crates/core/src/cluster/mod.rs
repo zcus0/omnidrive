@@ -20,3 +20,128 @@ impl StorageVolume for ClusterPool {
 }
 #[cfg(test)] mod tests { use super::*; use crate::cloud::LocalProvider; #[test] fn distribution_and_redundancy(){ let base=std::env::temp_dir().join(format!("omni-cl-{}",std::process::id())); let mut c=ClusterPool::new("cl", base.join("map.json")); c.redundancy=2; c.add(Box::new(LocalProvider::new("p1",base.join("p1"),500))); c.add(Box::new(LocalProvider::new("p2",base.join("p2"),10_000))); c.put_file("x.txt",b"clustered").unwrap(); // freest first = p2, second = p1
   assert_eq!(c.get_file("x.txt").unwrap(),b"clustered"); assert!(base.join("p2/x.txt").exists() && base.join("p1/x.txt").exists()); let (t,f,n)=c.info(); assert_eq!((t,n),(10_500,2)); assert!(f<10_500); let _=std::fs::remove_dir_all(base); } }
+
+// ---------- Persisted cluster configuration ----------
+use crate::store;
+use crate::sources::SourceKind;
+
+/// One member of a cluster volume.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClusterMember {
+    pub id: String,
+    pub label: String,
+    /// Local folder path or cloud remote name.
+    pub target: String,
+    pub kind: SourceKind,
+}
+
+/// A cluster: several accounts/folders presented as one volume.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClusterConfig {
+    pub id: String,
+    pub name: String,
+    pub members: Vec<ClusterMember>,
+    /// Copies kept per file across members.
+    pub redundancy: usize,
+}
+
+impl ClusterConfig {
+    pub fn new(name: impl Into<String>) -> Self {
+        let name = name.into();
+        Self {
+            id: format!("cl-{}", name.to_lowercase().replace(' ', "-")),
+            name,
+            members: Vec::new(),
+            redundancy: 1,
+        }
+    }
+}
+
+/// CRUD over cluster configurations (`clusters.json`).
+#[derive(Debug, Clone, Default)]
+pub struct ClusterStore {
+    path: std::path::PathBuf,
+}
+
+impl ClusterStore {
+    pub fn new() -> Self {
+        Self { path: store::data_dir().join("clusters.json") }
+    }
+
+    pub fn at(path: std::path::PathBuf) -> Self {
+        Self { path }
+    }
+
+    pub fn list(&self) -> Vec<ClusterConfig> {
+        store::read_json::<Vec<ClusterConfig>>(&self.path).unwrap_or_default()
+    }
+
+    pub fn get(&self, id: &str) -> Option<ClusterConfig> {
+        self.list().into_iter().find(|c| c.id == id)
+    }
+
+    pub fn save(&self, cfg: &ClusterConfig) -> crate::Result<()> {
+        let mut list = self.list();
+        match list.iter_mut().find(|c| c.id == cfg.id) {
+            Some(slot) => *slot = cfg.clone(),
+            None => list.push(cfg.clone()),
+        }
+        store::write_json(&self.path, &list)
+    }
+
+    pub fn delete(&self, id: &str) -> crate::Result<()> {
+        let mut list = self.list();
+        list.retain(|c| c.id != id);
+        store::write_json(&self.path, &list)
+    }
+
+    /// Build a live cluster volume from a stored configuration.
+    pub fn build(&self, cfg: &ClusterConfig) -> crate::Result<ClusterPool> {
+        let map = store::data_dir().join("clusters").join(format!("{}.json", cfg.id));
+        let mut pool = ClusterPool::new(&cfg.name, map);
+        pool.redundancy = cfg.redundancy.max(1);
+        for m in &cfg.members {
+            match m.kind {
+                SourceKind::Remote => pool.add(Box::new(crate::cloud::RcloneProvider::new(&m.target))),
+                _ => {
+                    let path = std::path::PathBuf::from(&m.target);
+                    std::fs::create_dir_all(&path)?;
+                    let cap = crate::fsutil::space(&path).map(|(t, _)| t).unwrap_or(0);
+                    pool.add(Box::new(crate::cloud::LocalProvider::new(
+                        m.label.clone(),
+                        path,
+                        cap,
+                    )));
+                }
+            }
+        }
+        Ok(pool)
+    }
+}
+
+#[cfg(test)]
+mod cluster_store_tests {
+    use super::*;
+
+    #[test]
+    fn cluster_store_roundtrip_and_build() {
+        let dir = std::env::temp_dir().join(format!("omni-clstore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = ClusterStore::at(dir.join("clusters.json"));
+        let mut cfg = ClusterConfig::new("Backup");
+        cfg.members.push(ClusterMember {
+            id: "m1".into(),
+            label: "Member 1".into(),
+            target: dir.join("m1").to_string_lossy().to_string(),
+            kind: SourceKind::Local,
+        });
+        store.save(&cfg).unwrap();
+        assert_eq!(store.list().len(), 1);
+        let built = store.build(&store.get(&cfg.id).unwrap()).unwrap();
+        assert_eq!(built.providers.len(), 1);
+        store.delete(&cfg.id).unwrap();
+        assert!(store.list().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

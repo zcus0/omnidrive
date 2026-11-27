@@ -69,3 +69,66 @@ pub fn run_daemon(jobs_path: &Path, log_path: Option<&Path>) -> Result<()> {
     #[test] fn due_step_range_list_dow(){ assert!(is_due("*/15 * * * *", MON_0000)); assert!(is_due("*/15 * * * *", MON_0000+900)); assert!(!is_due("*/15 * * * *", MON_0000+60)); assert!(is_due("0 0-6 * * *", MON_0000)); assert!(is_due("0,30 * * * *", MON_0000)); assert!(is_due("0 0 * * 1", MON_0000)); assert!(!is_due("0 0 * * 2", MON_0000)); assert!(is_due("0 0 * * 7", MON_0000+86400*6)); /* Sunday */ }
     #[test] fn civil_sanity(){ assert_eq!(parts_from_unix(0), (1970,1,1,0,0,4)); assert_eq!(parts_from_unix(MON_0000), (2024,1,1,0,0,1)); }
 }
+
+/// Validate a 5-field cron expression (returns the reason when invalid).
+pub fn validate_cron(expr: &str) -> std::result::Result<(), String> {
+    let fields: Vec<&str> = expr.trim().split_whitespace().collect();
+    if fields.len() != 5 {
+        return Err(format!(
+            "expected 5 fields (minute hour day month weekday), got {}",
+            fields.len()
+        ));
+    }
+    let ranges = [(0u32, 59u32), (0, 23), (1, 31), (1, 12), (0, 7)];
+    for (i, f) in fields.iter().enumerate() {
+        let (min, max) = ranges[i];
+        for part in f.split(',') {
+            let (range, step) = match part.split_once('/') {
+                Some((r, s)) => (
+                    r,
+                    s.parse::<u32>().map_err(|_| format!("'{part}' has an invalid step"))?,
+                ),
+                None => (part, 1),
+            };
+            if step == 0 {
+                return Err(format!("'{part}' has a step of 0"));
+            }
+            let (lo, hi) = if range == "*" {
+                (min, max)
+            } else if let Some((a, b)) = range.split_once('-') {
+                (
+                    a.parse::<u32>()
+                        .map_err(|_| format!("'{part}' has an invalid range"))?,
+                    b.parse::<u32>()
+                        .map_err(|_| format!("'{part}' has an invalid range"))?,
+                )
+            } else {
+                let v = range
+                    .parse::<u32>()
+                    .map_err(|_| format!("'{part}' is not a number"))?;
+                (v, v)
+            };
+            if lo < min || hi > max || lo > hi {
+                return Err(format!(
+                    "'{part}' is out of range (allowed {min}-{max})"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+
+    #[test]
+    fn valid_and_invalid_expressions() {
+        assert!(validate_cron("0 * * * *").is_ok());
+        assert!(validate_cron("*/15 0-6 1,15 * 1-5").is_ok());
+        assert!(validate_cron("0 0 * *").is_err());
+        assert!(validate_cron("60 * * * *").is_err());
+        assert!(validate_cron("0 25 * * *").is_err());
+        assert!(validate_cron("0 0 0 * *").is_err());
+    }
+}
