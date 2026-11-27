@@ -1,14 +1,12 @@
-//! Drive-letter mounting that needs **no third party install**.
+//! Drive-letter mounting.
 //!
-//! * Windows — a folder is exposed as a drive letter with `DefineDosDevice`
-//!   (the same mechanism `subst` uses, shipped with Windows) and a pool view
-//!   is stitched with directory junctions (`mklink /J`, no admin rights).
-//! * Linux/macOS — a symlink in `~/OmniDrive` (and `mount --bind` is used
-//!   when the app may run privileged).
+//! * **Pool** → a real merged filesystem: rclone `union` over the member
+//!   folders, mounted through WinFsp (Windows) or FUSE (Linux). One drive
+//!   letter, one namespace, every file of every member disk.
+//! * **Folder / single member disk** → a plain directory mapped to a drive
+//!   letter with `subst`/`DefineDosDevice` on Windows, a symlink on Linux.
 //!
-//! A real merged filesystem for multi-disk pools would need a kernel driver
-//! (WinFsp/FUSE); that is intentionally out of scope. What works today:
-//! member drives, junction views and the app's own merged Explorer.
+//! No symlink/junction tree is used to represent a pool any more.
 
 use crate::store;
 use crate::{OmniError, Result};
@@ -21,11 +19,11 @@ use std::path::{Path, PathBuf};
 pub enum MountKind {
     /// A plain folder.
     Folder,
-    /// A stitched view of a pool (junctions / symlinks).
+    /// Legacy: a stitched junction view of a pool (no longer created).
     PoolView,
     /// One member disk of a pool.
     MemberDisk,
-    /// A real merged filesystem of a pool (rclone combine + WinFsp/FUSE).
+    /// A real merged filesystem of a pool (rclone union + WinFsp/FUSE).
     MergedPool,
 }
 
@@ -267,137 +265,6 @@ fn unix_link_path(letter: &str) -> PathBuf {
         .join(format!("{letter}.drive"))
 }
 
-/// Where the stitched view of a pool lives.
-pub fn pool_view_root(pool_id: &str) -> PathBuf {
-    store::data_dir()
-        .join("views")
-        .join(pool_id)
-}
-
-/// Build a merged view of a pool without any driver:
-///
-/// * every top level folder of the pool is exposed through a junction (Windows)
-///   or symlink (unix) pointing at the disk that holds most of its files;
-/// * single files are linked from the disk that holds them.
-///
-/// The result is a normal folder you can mount as a drive letter.
-pub fn build_pool_view(pool: &crate::pool::Pool) -> Result<PathBuf> {
-    let view = pool_view_root(&pool.id);
-    if view.exists() {
-        let _ = std::fs::remove_dir_all(&view);
-    }
-    std::fs::create_dir_all(&view)?;
-    let index = pool.file_index();
-    merge_level(pool, &index, "", &view)?;
-    Ok(view)
-}
-
-/// Merge one directory level of a pool into `out`.
-///
-/// A folder that lives on a single disk becomes a junction; a folder spread
-/// over several disks becomes a real directory whose children are merged
-/// recursively — otherwise the files on the other disks would be invisible in
-/// the mounted view.
-fn merge_level(
-    pool: &crate::pool::Pool,
-    index: &BTreeMap<String, crate::pool::PoolFile>,
-    prefix: &str,
-    out: &Path,
-) -> Result<()> {
-    let pfx = if prefix.is_empty() {
-        String::new()
-    } else {
-        format!("{prefix}/")
-    };
-
-    // files that sit directly in this level
-    for (path, file) in index.iter() {
-        let Some(rest) = path.strip_prefix(&pfx) else {
-            continue;
-        };
-        if rest.contains('/') {
-            continue;
-        }
-        // prefer a copy on the same volume as the view: hard links then work
-        let source = file
-            .copies
-            .iter()
-            .filter_map(|id| pool.disk(id))
-            .map(|d| pool.file_path(d, path))
-            .find(|p| same_volume(p, out))
-            .or_else(|| {
-                file.copies
-                    .iter()
-                    .filter_map(|id| pool.disk(id))
-                    .map(|d| pool.file_path(d, path))
-                    .next()
-            });
-        let Some(source) = source else { continue };
-        if source.is_file() {
-            link_file(&source, &out.join(rest))?;
-        }
-    }
-
-    // sub folders of this level, with the bytes each disk holds below them
-    let mut dirs: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
-    for (path, file) in index.iter() {
-        let Some(rest) = path.strip_prefix(&pfx) else {
-            continue;
-        };
-        let Some((child, _)) = rest.split_once('/') else {
-            continue;
-        };
-        for copy in &file.copies {
-            *dirs
-                .entry(child.to_string())
-                .or_default()
-                .entry(copy.clone())
-                .or_default() += file.size;
-        }
-    }
-
-    for (child, per_disk) in dirs {
-        let link = out.join(&child);
-        if per_disk.len() == 1 {
-            // folder lives on one disk only -> junction, zero copy
-            let Some((disk_id, _)) = per_disk.into_iter().next() else {
-                continue;
-            };
-            let Some(disk) = pool.disk(&disk_id) else {
-                continue;
-            };
-            let source = pool.pool_root(disk).join(&child);
-            if source.is_dir() {
-                link_dir(&source, &link)?;
-            }
-        } else {
-            // spread over several disks -> merge level by level
-            std::fs::create_dir_all(&link)?;
-            let next_prefix = if prefix.is_empty() {
-                child.clone()
-            } else {
-                format!("{prefix}/{child}")
-            };
-            merge_level(pool, index, &next_prefix, &link)?;
-        }
-    }
-    Ok(())
-}
-
-/// Volume (drive letter) a path lives on — used to decide whether a hard link
-/// is possible.
-fn same_volume(a: &Path, b: &Path) -> bool {
-    fn volume(p: &Path) -> String {
-        let s = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
-        if s.len() >= 2 && s.as_bytes()[1] == b':' {
-            s[..2].to_uppercase()
-        } else {
-            s.split(['\\', '/']).next().unwrap_or("").to_string()
-        }
-    }
-    volume(a) == volume(b)
-}
-
 /// Windows-style path string (backslashes only).
 ///
 /// cmd built-ins such as `mklink` treat `/` as a switch separator, so a path
@@ -406,69 +273,6 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 #[cfg(windows)]
 fn win_path(p: &Path) -> String {
     p.to_string_lossy().replace('/', "\\")
-}
-
-#[cfg(windows)]
-fn link_dir(source: &Path, link: &Path) -> Result<()> {
-    // Junctions work without administrator rights, symlinks do not.
-    let (s, l) = (win_path(source), win_path(link));
-    if s.contains('"') || l.contains('"') {
-        return Err(OmniError::Invalid(
-            "path must not contain quote characters".into(),
-        ));
-    }
-    let out = std::process::Command::new("cmd")
-        // `mklink` is a cmd builtin: pass the arguments separately so the
-        // Windows command line quoting keeps paths with spaces intact.
-        .args(["/C", "mklink", "/J"])
-        .arg(&l)
-        .arg(&s)
-        .output()
-        .map_err(|e| OmniError::External(format!("mklink failed: {e}")))?;
-    if !out.status.success() {
-        return Err(OmniError::External(format!(
-            "mklink /J failed for link '{l}' -> '{s}': {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn link_dir(source: &Path, link: &Path) -> Result<()> {
-    std::os::unix::fs::symlink(source, link)
-        .map_err(|e| OmniError::External(format!("symlink failed: {e}")))
-}
-
-#[cfg(windows)]
-fn link_file(source: &Path, link: &Path) -> Result<()> {
-    // Hard links only work on the same volume; fall back to a copy.
-    if std::fs::hard_link(source, link).is_ok() {
-        return Ok(());
-    }
-    std::fs::copy(source, link)?;
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn link_file(source: &Path, link: &Path) -> Result<()> {
-    std::os::unix::fs::symlink(source, link)
-        .map_err(|e| OmniError::External(format!("symlink failed: {e}")))
-}
-
-/// Mount a pool as a drive letter (builds the stitched view first).
-pub fn mount_pool(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecord> {
-    let view = build_pool_view(pool)?;
-    let rec = mount_folder(letter, &view, &pool.name)?;
-    let mut rec = rec;
-    rec.kind = MountKind::PoolView;
-    rec.pool_id = Some(pool.id.clone());
-    let mut list = list_mounts();
-    if let Some(slot) = list.iter_mut().find(|m| m.letter == rec.letter) {
-        *slot = rec.clone();
-    }
-    save_mounts(&list)?;
-    Ok(rec)
 }
 
 /// Mount a single member disk of a pool as a drive letter.
@@ -667,34 +471,6 @@ mod tests {
         assert!(normalize_letter("1").is_err());
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn merged_view_shows_files_spread_over_disks() {
-        use crate::pool::Pool;
-        let base = std::env::temp_dir().join(format!("omni-view-split-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-        let mut pool = Pool::new("split");
-        pool.add_disk("d1", "D1", base.join("d1")).unwrap();
-        pool.add_disk("d2", "D2", base.join("d2")).unwrap();
-        pool.duplication = 1;
-
-        // "docs/a.txt" only on d1, "docs/b.txt" only on d2 -> the folder is split
-        pool.import_bytes("docs/a.txt", b"A").unwrap();
-        let d2 = pool.disk("d2").unwrap().clone();
-        let b_path = pool.file_path(&d2, "docs/b.txt");
-        std::fs::create_dir_all(b_path.parent().unwrap()).unwrap();
-        std::fs::write(&b_path, b"B").unwrap();
-
-        let view = build_pool_view(&pool).expect("view builds");
-        let docs = view.join("docs");
-        assert!(docs.join("a.txt").is_file(), "a.txt visible in the merged view");
-        assert!(docs.join("b.txt").is_file(), "b.txt visible in the merged view");
-        assert_eq!(std::fs::read(docs.join("a.txt")).unwrap(), b"A");
-        assert_eq!(std::fs::read(docs.join("b.txt")).unwrap(), b"B");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
     #[test]
     fn free_letters_exclude_system_drives() {
         let free = free_letters();
@@ -705,52 +481,4 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn pool_view_is_built_with_junctions() {
-        use crate::pool::Pool;
-        let base = std::env::temp_dir().join(format!("omni-view-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-        let mut pool = Pool::new("view-test");
-        pool.add_disk("d1", "D1", base.join("d1")).unwrap();
-        pool.add_disk("d2", "D2", base.join("d2")).unwrap();
-        pool.duplication = 2;
-        pool.import_bytes("docs/a.txt", b"content").unwrap();
-
-        let view = build_pool_view(&pool).expect("pool view builds");
-        assert!(view.is_dir(), "view dir exists");
-        let through_view = view.join("docs").join("a.txt");
-        assert!(
-            through_view.is_file(),
-            "file visible through the view (junction) — view listing: {:?}",
-            std::fs::read_dir(&view)
-                .map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name()).collect::<Vec<_>>())
-        );
-        assert_eq!(std::fs::read(&through_view).unwrap(), b"content");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn pool_view_handles_forward_slash_paths() {
-        use crate::pool::Pool;
-        let base = std::env::temp_dir().join(format!("omni-view-slash-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-        let mut pool = Pool::new("slash-test");
-        // Users (and the CLI) type paths with forward slashes: cmd built-ins
-        // would read "/Users" as a switch, so the paths must be normalised.
-        let disk_path = base.join("d1").to_string_lossy().replace('\\', "/");
-        pool.add_disk("d1", "D1", disk_path).unwrap();
-        pool.duplication = 1;
-        pool.import_bytes("docs/a.txt", b"content").unwrap();
-
-        let view = build_pool_view(&pool).expect("pool view builds with slashed paths");
-        assert_eq!(
-            std::fs::read(view.join("docs").join("a.txt")).unwrap(),
-            b"content"
-        );
-        let _ = std::fs::remove_dir_all(&base);
-    }
 }

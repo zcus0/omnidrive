@@ -8,7 +8,7 @@
   disk, **verifikasi** (jumlah salinan + ukuran tiap copy), **perbaikan salinan hilang**, **penyeimbangan**,
   statistik (kapasitas/terpakai/bebas/file/degraded). Test: duplikasi, verifikasi, aturan, delete, stats.
 - **Drive letter tanpa driver (`drive.rs`)** — Windows: `subst` (bawaan OS) + fallback `DefineDosDeviceW`;
-  tampilan gabungan pool lewat junction `mklink /J` (tanpa admin); Linux/macOS: symlink. Registry mount
+  **filesystem gabungan sungguhan**: rclone `union` + WinFsp (Windows) / FUSE (Linux), hot-swap & duplikasi otomatis. Junction/symlink untuk pool dihapus total
   disimpan di `~/.omnidrive/mounts.json`. Test: normalisasi huruf, daftar huruf bebas.
 - **Explorer engine (`explorer.rs`)** — browse + transfer antar folder lokal, pool, dan remote cloud
   (salin/pindah/rename/hapus/buat folder). Test: list folder lokal, salin lokal<->pool.
@@ -46,7 +46,7 @@
   berpura-pura sehat).
 - **Cloud:** butuh `rclone` + `rclone config` untuk remote cloud; storage lokal penuh tanpa rclone.
 - **Mount cloud:** `rclone mount` (WinFsp/FUSE) — sebagai addon opsional, bukan syarat.
-- **Tampilan pool gabungan:** junction per folder (bukan filesystem merged sejati). Filesystem merged
+- **Filesystem gabungan:** sudah sejati (rclone union + WinFsp/FUSE) — volume satu drive, hot-swap, duplikasi otomatis. Filesystem merged
   lintas-disk sungguhan butuh driver kernel (WinFsp/FUSE) — di luar scope v1 by design (BLUEPRINT).
 - **Remote control LAN (VIP):** belum ada server; hanya feature flag di tabel lisensi.
 - **SQLite:** mapping masih JSON (atomic write).

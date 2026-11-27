@@ -73,7 +73,7 @@ UI sebelumnya adalah kerangka statis (halaman berisi paragraf). Sekarang aplikas
 | **Pools** | Buat pool (x1/x2/x3 duplikasi), kartu disk dengan bar penggunaan, aturan penempatan file (pola ke disk + rentang ukuran), browse file pool dengan chip salinan, verifikasi integritas, perbaikan salinan, penyeimbangan, tambah/lepas disk, mount drive |
 | **Explorer** | Dual-pane: sumber (folder lokal, disk, pool, cloud remote) ke tujuan, breadcrumb, filter, salin/pindah, rename, hapus, buat folder, deteksi drive |
 | **Cluster** | Volume gabungan multi-member (folder lokal + remote cloud) dengan redundansi |
-| **Mounts** | Drive letter virtual: folder, tampilan gabungan pool (junction), atau satu disk anggota |
+| **Mounts** | Drive letter virtual: **filesystem gabungan pool** (rclone union + WinFsp — satu namespace berisi semua file dari semua disk), folder biasa, atau satu disk anggota |
 | **Scanner** | SMART (bila smartctl ada), surface scan dengan progress + throttle, evakuasi file dari disk rusak |
 | **Analyzer** | Sunburst kategori + donut tipe file, file terbesar, grup duplikat (SHA-256), byte yang bisa dihemat, pembersihan duplikat di pool |
 | **Sync** | Job Mirror/Bidirectional/Backup, aturan konflik, cron 5-field, jalankan sekarang, riwayat eksekusi |
@@ -86,7 +86,7 @@ UI sebelumnya adalah kerangka statis (halaman berisi paragraf). Sekarang aplikas
   berdasarkan ruang kosong + aturan penempatan, indeks file lintas disk, **verifikasi** (jumlah salinan dan
   ukuran tiap copy), **perbaikan otomatis** salinan hilang, **penyeimbangan**, statistik.
 - **Drive letter tanpa driver** (`drive.rs`): Windows memakai `subst` (bawaan Windows) dengan fallback
-  `DefineDosDeviceW`; tampilan pool disatukan lewat junction `mklink /J` (tanpa hak admin). Linux/macOS
+  `DefineDosDeviceW` untuk folder biasa; **pool memakai filesystem gabungan sungguhan** (rclone `union` + WinFsp), bukan junction/symlink. Linux/macOS
   memakai symlink. Tidak ada WinFsp/FUSE yang wajib dipasang.
 - **Explorer** (`explorer.rs`): browse dan transfer antar folder lokal, pool, dan remote cloud.
 - **Analyzer** (`analyzer/`): kategori file, sunburst, duplikat berbasis SHA-256, byte yang bisa direbut.
@@ -158,7 +158,7 @@ di-commit ke git — jalankan skrip sebelum `npx tauri build`.
 | **Hybrid Pool (local + cloud)** | ⚠️ Sebagian | Cluster menyatukan folder lokal + remote cloud dengan redundansi. Penulisan langsung ke cloud butuh driver |
 | **StableBit Scanner Integration** | ✅ | SMART + surface scan + **evakuasi otomatis** file dari disk rusak ke disk sehat |
 | **Remote Control via LAN (Kerberos)** | ❌ | Butuh server LAN + autentikasi Windows; belum ada (fitur lisensi VIP masih placeholder) |
-| **Advanced File System (CoveFS)** | ❌ | Butuh driver kernel (WinFsp/FUSE). Implementasi kami file-level: tampilan gabungan via junction per folder |
+| **Advanced File System (CoveFS)** | ⚠️ Sebagian | Volume gabungan + hot-swap + duplikasi sudah ada (WinFsp/FUSE + rclone union). Yang belum: oplock/USN/read-ahead kernel (butuh driver sendiri) |
 | **Plug-in balancing (.NET)** | ❌ | Butuh host .NET di dalam app — tidak cocok dengan binary Rust ringan |
 | **Balancing real-time di kernel** | ⚠️ Sebagian | Rebalance & perbaikan berjalan saat dipicu (verifikasi/perbaikan/seimbangkan), bukan real-time seperti kernel driver |
 | **ARM64 native** | ⚠️ Sebagian | Toolchain & CI bisa target aarch64; rclone arm64 ikut dibundel per platform (belum diverifikasi di sini) |
@@ -173,7 +173,7 @@ StableBit DrivePool/CloudDrive memakai **CoveFS** — filesystem kernel-mode yan
 menjadi satu volume dengan oplock, USN journal, read-ahead, dan balancing real-time. OmniDrive memakai
 pendekatan **file-level** (file NTFS biasa per disk), jadi:
 
-- volume gabungan ditampilkan lewat **junction/symlink** per folder, bukan filesystem merged sejati;
+- volume gabungan sudah **filesystem sungguhan** (WinFsp/FUSE), tapi semaphore & cache kernel seperti CoveFS belum ada;
 - balancing berjalan saat dipicu, bukan每 setiap I/O;
 - tidak ada oplock/USN journal/read-ahead kernel.
 

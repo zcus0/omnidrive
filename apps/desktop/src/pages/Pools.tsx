@@ -1041,7 +1041,7 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
   const { push } = useToast();
   const [letters, setLetters] = useState<string[]>([]);
   const [letter, setLetter] = useState('O');
-  const [mode, setMode] = useState<'view' | 'member' | 'merged'>('view');
+  const [mode, setMode] = useState<'member' | 'merged'>('merged');
   const [diskId, setDiskId] = useState(pool.disks[0]?.id ?? '');
 
   useEffect(() => {
@@ -1067,10 +1067,7 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
             className="btn primary"
             onClick={async () => {
               try {
-                if (mode === 'view') {
-                  const rec = await api.driveMountPool(pool.id, letter);
-                  push('ok', `Pool ${pool.name} ter-mount sebagai ${rec.letter}:`);
-                } else if (mode === 'merged') {
+                if (mode === 'merged') {
                   const rec = await api.poolMountMerged(pool.id, letter);
                   push('ok', `Filesystem gabungan aktif di ${rec.letter}: — semua file dari semua disk`);
                 } else {
@@ -1099,14 +1096,11 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
       </Field>
       <Field label="Mode">
         <div className="btn-group">
-          <button className={mode === 'view' ? 'on' : ''} onClick={() => setMode('view')}>
-            Tampilan gabungan
+          <button className={mode === 'merged' ? 'on' : ''} onClick={() => setMode('merged')}>
+            Filesystem gabungan
           </button>
           <button className={mode === 'member' ? 'on' : ''} onClick={() => setMode('member')}>
             Satu disk
-          </button>
-          <button className={mode === 'merged' ? 'on' : ''} onClick={() => setMode('merged')}>
-            Filesystem nyata
           </button>
         </div>
       </Field>
@@ -1125,14 +1119,11 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
       <p className="card-sub">
         {mode === 'merged' ? (
           <>
-            Filesystem nyata: satu drive letter gabungan (semua file dari semua disk), Serve lewat rclone +
-            WinFsp/FUSE. Butuh WinFsp terpasang satu kali di Windows.
+            Filesystem gabungan: satu drive letter berisi semua file dari semua disk (rclone union + WinFsp).
+            Butuh WinFsp satu kali di Windows.
           </>
         ) : (
-          <>
-            Mount memakai mekanisme bawaan Windows (DefineDosDevice/junction) — tidak perlu WinFsp atau driver
-            pihak ketiga. Tampilan gabungan menyatukan isi pool lewat junction per folder.
-          </>
+          <>Satu disk anggota pool di-mount sebagai drive letter biasa.</>
         )}
       </p>
     </Modal>

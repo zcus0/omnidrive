@@ -202,7 +202,7 @@ fn main() {
                         let pool = store
                             .get(id)
                             .ok_or_else(|| format!("pool {id} not found"))?;
-                        let rec = drive::mount_pool(&pool, letter)?;
+                        let rec = drive::mount_merged(&pool, letter)?;
                         println!("mounted pool '{}' as {}: -> {}", pool.name, rec.letter, rec.target);
                     }
                     Some("unmount") => {

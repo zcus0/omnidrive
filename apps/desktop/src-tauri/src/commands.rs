@@ -536,15 +536,6 @@ pub fn drive_mount(letter: String, path: String, label: Option<String>) -> Resul
 }
 
 #[tauri::command]
-pub fn drive_mount_pool(pool_id: String, letter: String) -> Result<Value, String> {
-    let pool = pool_store()
-        .get(&pool_id)
-        .ok_or_else(|| format!("pool '{pool_id}' not found"))?;
-    let rec = drive::mount_pool(&pool, &letter).map_err(|e| e.to_string())?;
-    Ok(serde_json::to_value(rec).map_err(|e| e.to_string())?)
-}
-
-#[tauri::command]
 pub fn drive_mount_member(
     pool_id: String,
     disk_id: String,

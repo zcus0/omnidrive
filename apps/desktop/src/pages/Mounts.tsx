@@ -176,7 +176,7 @@ function MountModal({
                   const rec = await api.driveMount(letter, path.trim());
                   push('ok', `Folder di-mount sebagai ${rec.letter}:`);
                 } else if (mode === 'pool') {
-                  const rec = await api.driveMountPool(poolId, letter);
+                  const rec = await api.poolMountMerged(poolId, letter);
                   push('ok', `Pool di-mount sebagai ${rec.letter}:`);
                 } else {
                   const rec = await api.driveMountMember(poolId, diskId, letter);

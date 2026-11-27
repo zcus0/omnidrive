@@ -139,7 +139,6 @@ fn main() {
             commands::pool_import,
             commands::drive_list,
             commands::drive_mount,
-            commands::drive_mount_pool,
             commands::drive_mount_member,
             commands::drive_unmount,
             commands::source_list,

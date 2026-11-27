@@ -286,7 +286,6 @@ export const api = {
   driveList: () => call<{ mounts: MountRecord[]; free_letters: string[]; system_letters: string[] }>('drive_list'),
   driveMount: (letter: string, path: string, label?: string) =>
     call<MountRecord>('drive_mount', { letter, path, label }),
-  driveMountPool: (poolId: string, letter: string) => call<MountRecord>('drive_mount_pool', { poolId, letter }),
   driveMountMember: (poolId: string, diskId: string, letter: string) =>
     call<MountRecord>('drive_mount_member', { poolId, diskId, letter }),
   driveUnmount: (letter: string) => call<unknown>('drive_unmount', { letter }),
