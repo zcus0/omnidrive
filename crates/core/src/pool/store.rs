@@ -74,6 +74,20 @@ impl PoolStore {
         pools.retain(|p| p.id != id);
         self.save(&pools)
     }
+
+    /// Bring every pool back to its duplication level.
+    ///
+    /// This is what makes files written through a merged mount (or copied in
+    /// by hand) appear on the other member disks as well.
+    pub fn repair_all(&self) -> usize {
+        let mut repaired = 0;
+        for pool in self.load() {
+            if let Ok(n) = pool.repair() {
+                repaired += n;
+            }
+        }
+        repaired
+    }
 }
 
 use serde::{Deserialize, Serialize};

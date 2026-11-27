@@ -92,6 +92,15 @@ fn main() {
                         store.save_pool(&p)?;
                         println!("created pool {} '{}' with {} disk(s)", p.id, p.name, p.disks.len());
                     }
+                    Some("dup") => {
+                        let id = a.get(2).ok_or("usage: omnidrive pool dup <pool-id> <1-3>")?;
+                        let n: usize = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(1);
+                        let store = PoolStore::new();
+                        let mut pool = store.get(id).ok_or_else(|| format!("pool {id} not found"))?;
+                        pool.duplication = n.clamp(1, 3);
+                        store.save_pool(&pool)?;
+                        println!("duplikasi pool {id} -> x{}", pool.duplication);
+                    }
                     Some("verify") => {
                         let id = a.get(2).ok_or("usage: omnidrive pool verify <pool-id>")?;
                         let p = store

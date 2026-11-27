@@ -15,18 +15,18 @@ const WINFSP_URL: &str =
 pub fn installed() -> bool {
     #[cfg(windows)]
     {
-        // the runtime DLL is what rclone loads; its presence means WinFsp is set up
-        let candidates = [
-            std::env::var("ProgramFiles")
-                .map(|p| PathBuf::from(p).join("WinFsp").join("bin").join("winfsp-x64.dll")),
-            std::env::var("ProgramW6432")
-                .map(|p| PathBuf::from(p).join("WinFsp").join("bin").join("winfsp-x64.dll")),
-            std::env::var("ProgramFiles(x86)")
-                .map(|p| PathBuf::from(p).join("WinFsp").join("bin").join("winfsp-x86.dll")),
-        ];
-        candidates
-            .iter()
-            .any(|c| c.as_ref().map(|p| p.exists()).unwrap_or(false))
+        // WinFsp installs all bitnesses under "<ProgramFiles(x86)>\WinFsp\bin"
+        // (and "<ProgramFiles>\WinFsp\bin" on some installs) — look for the
+        // 64-bit runtime, that is the one rclone loads.
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+            if let Ok(p) = std::env::var(var) {
+                dirs.push(PathBuf::from(p).join("WinFsp").join("bin"));
+            }
+        }
+        dirs.iter().any(|dir| {
+            dir.join("winfsp-x64.dll").is_file() || dir.join("winfsp-a64.dll").is_file()
+        })
     }
     #[cfg(not(windows))]
     {

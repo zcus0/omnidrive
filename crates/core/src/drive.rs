@@ -493,10 +493,8 @@ pub fn merged_remote_name(pool_id: &str) -> String {
     format!("omni-{}", pool_id)
 }
 
-/// Create/refresh the rclone `combine` remote of a pool.
-///
-/// rclone is already bundled with the app; this only wires the member folders
-/// of the pool into one virtual remote.
+/// Source for `rclone mount`: a union remote for multi-disk pools, the pool
+/// folder itself for single-disk pools.
 pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
     let (bin, env) = crate::tools::rclone_command()
         .ok_or_else(|| OmniError::External("rclone tidak ditemukan di dalam aplikasi".into()))?;
@@ -509,6 +507,11 @@ pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
         .join(" ");
     if upstreams.is_empty() {
         return Err(OmniError::Invalid("pool tidak punya disk".into()));
+    }
+    if pool.disks.len() == 1 {
+        // no remote needed — mounting the folder directly avoids rclone's
+        // "local" remote defaulting to the current working directory
+        return Ok(pool.pool_root(&pool.disks[0]).to_string_lossy().to_string());
     }
 
     let run = |args: &[&str]| -> Result<String> {
@@ -537,9 +540,9 @@ pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
     // delete first: `config create` refuses to overwrite an existing remote
     let _ = run(&["config", "delete", &name]);
     if pool.disks.len() == 1 {
-        // union needs at least two upstreams; a single-disk pool is a plain local
-        run(&["config", "create", &name, "local"])?;
-        return Ok(name);
+        // union needs at least two upstreams; a single-disk pool is mounted
+        // directly from its folder
+        return Ok(pool.pool_root(&pool.disks[0]).to_string_lossy().to_string());
     }
     // `union` merges the namespaces of all member folders (combine would nest
     // them per upstream instead of merging).
@@ -554,15 +557,18 @@ pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
 pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecord> {
     let (bin, env) = crate::tools::rclone_command()
         .ok_or_else(|| OmniError::External("rclone tidak ditemukan di dalam aplikasi".into()))?;
-    let remote = ensure_merged_remote(pool)?;
     let letter = normalize_letter(letter)?;
+    let source = ensure_merged_remote(pool)?;
     let mount_point = format!("{letter}:");
     let volname = pool.name.clone();
+
+    // a running mount holds a snapshot of the old disk set -> stop it first
+    stop_mount_process(&letter);
 
     let mut cmd = std::process::Command::new(&bin);
     cmd.args([
         "mount",
-        &format!("{remote}:"),
+        &source,
         &mount_point,
         // writes go straight to the pool folders (no VFS cache in between)
         "--vfs-cache-mode",
@@ -587,7 +593,7 @@ pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecor
         id: format!("merged-{letter}-{}", now_unix()),
         letter,
         label: pool.name.clone(),
-        target: format!("rclone:{remote}"),
+        target: format!("rclone:{source}"),
         kind: MountKind::MergedPool,
         pool_id: Some(pool.id.clone()),
         created_unix: now_unix(),
@@ -604,9 +610,9 @@ pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecor
     Ok(rec)
 }
 
-/// Stop a merged mount started by [`mount_merged`].
-pub fn unmount_merged(letter: &str) -> Result<()> {
-    let letter = normalize_letter(letter)?;
+/// Stop the rclone mount process behind a drive letter (if any).
+fn stop_mount_process(letter: &str) {
+    let letter = letter.to_uppercase();
     let mut pids = store::read_json::<BTreeMap<String, u32>>(&store::data_dir().join("mount-pids.json"))
         .unwrap_or_default();
     if let Some(pid) = pids.remove(&letter) {
@@ -622,6 +628,29 @@ pub fn unmount_merged(letter: &str) -> Result<()> {
         }
         let _ = store::write_json(&store::data_dir().join("mount-pids.json"), &pids);
     }
+}
+
+/// Restart the merged mount of a pool (call after the disk set changes).
+///
+/// This is the StableBit-style hot swap: the drive letter stays registered,
+/// the filesystem is restarted with the new upstreams, no user action needed.
+pub fn remount_merged(pool_id: &str) -> Result<bool> {
+    let Some(rec) = list_mounts().into_iter().find(|m| {
+        m.kind == MountKind::MergedPool && m.pool_id.as_deref() == Some(pool_id)
+    }) else {
+        return Ok(false); // pool is not mounted as a merged fs
+    };
+    let Some(pool) = crate::pool::store::PoolStore::new().get(pool_id) else {
+        return Ok(false);
+    };
+    mount_merged(&pool, &rec.letter)?;
+    Ok(true)
+}
+
+/// Stop a merged mount started by [`mount_merged`].
+pub fn unmount_merged(letter: &str) -> Result<()> {
+    let letter = normalize_letter(letter)?;
+    stop_mount_process(&letter);
     unmount(&letter)
 }
 

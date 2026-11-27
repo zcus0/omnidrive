@@ -267,7 +267,11 @@ pub fn pool_add_disk(
         .map_err(|e| e.to_string())?;
     pool.write_manifests().map_err(|e| e.to_string())?;
     pool_store().save_pool(&pool).map_err(|e| e.to_string())?;
-    Ok(pool_dto(&pool))
+    // hot swap: keep a mounted merged filesystem in sync with the new disk set
+    let remounted = omnidrive_core::drive::remount_merged(&pool_id).unwrap_or(false);
+    let mut dto = pool_dto(&pool);
+    dto["remounted"] = json!(remounted);
+    Ok(dto)
 }
 
 #[tauri::command]
@@ -283,7 +287,9 @@ pub fn pool_remove_disk(pool_id: String, disk_id: String, migrate: Option<bool>)
     }
     pool.remove_disk(&disk_id);
     pool_store().save_pool(&pool).map_err(|e| e.to_string())?;
-    Ok(json!({ "pool": pool_dto(&pool), "moved": moved }))
+    // hot swap: the merged filesystem follows the new disk set
+    let remounted = omnidrive_core::drive::remount_merged(&pool_id).unwrap_or(false);
+    Ok(json!({ "pool": pool_dto(&pool), "moved": moved, "remounted": remounted }))
 }
 
 /// Is the WinFsp runtime installed (needed for a real merged drive on Windows)?

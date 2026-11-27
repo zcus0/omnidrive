@@ -71,8 +71,22 @@ fn add_dll_search_dir(path: &std::path::Path) {
 #[cfg(not(windows))]
 fn add_dll_search_dir(_path: &std::path::Path) {}
 
+/// Keep the pools at their duplication level.
+///
+/// Files written through a merged mount land on one member disk; this tick
+/// copies them to the others so the pool stays redundant like StableBit's
+/// background duplication.
+fn start_duplication_watcher() {
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        let store = omnidrive_core::pool::store::PoolStore::new();
+        let _ = store.repair_all();
+    });
+}
+
 fn main() {
     prepare_runtime();
+    start_duplication_watcher();
 
     // First run: start the 14 day trial so the app is usable immediately.
     let dir = license::default_data_dir();
