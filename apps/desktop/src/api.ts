@@ -67,6 +67,7 @@ export interface PoolDisk {
   path: string;
   damaged: boolean;
   read_only: boolean;
+  offline: boolean;
   total_bytes: number;
   free_bytes: number;
   used_bytes: number;
@@ -272,6 +273,7 @@ export const api = {
   winfspInstall: () => call<{ installed: boolean }>('winfsp_install'),
   poolEnforceQuotas: (poolId: string) => call<{ moved: number }>('pool_enforce_quotas', { poolId }),
   poolSetFolderRules: (poolId: string, rules: FolderRule[]) => call<Pool>('pool_set_folder_rules', { poolId, rules }),
+  poolRefreshHealth: (poolId: string) => call<{ pool: Pool; remounted: boolean }>('pool_refresh_health', { poolId }),
   poolSetDuplication: (poolId: string, duplication: number) =>
     call<Pool>('pool_set_duplication', { poolId, duplication }),
   poolSetRules: (poolId: string, rules: PlacementRule[]) => call<Pool>('pool_set_rules', { poolId, rules }),

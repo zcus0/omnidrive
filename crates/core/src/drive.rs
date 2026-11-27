@@ -268,11 +268,16 @@ fn unix_link_path(letter: &str) -> PathBuf {
 /// Windows-style path string (backslashes only).
 ///
 /// cmd built-ins such as `mklink` treat `/` as a switch separator, so a path
-/// like `C:/Users/...` would be parsed as the switch `/Users`. Always normalise
-/// before handing a path to cmd.
+/// like `C:/Users/...` would be parsed as the switch `/Users`. The same mix
+/// makes rclone read `C:/x` as remote `C:` — always normalise.
 #[cfg(windows)]
 fn win_path(p: &Path) -> String {
     p.to_string_lossy().replace('/', "\\")
+}
+
+#[cfg(not(windows))]
+fn win_path(p: &Path) -> String {
+    p.to_string_lossy().to_string()
 }
 
 /// Mount a single member disk of a pool as a drive letter.
@@ -297,26 +302,43 @@ pub fn merged_remote_name(pool_id: &str) -> String {
     format!("omni-{}", pool_id)
 }
 
+/// Pool folders of the member disks that are reachable right now.
+///
+/// A missing upstream breaks the whole union, so offline disks are skipped.
+fn merged_upstreams(pool: &crate::pool::Pool) -> Result<Vec<PathBuf>> {
+    let online: Vec<&crate::pool::PoolDisk> =
+        pool.disks.iter().filter(|d| pool.is_online(&d.id)).collect();
+    if online.is_empty() {
+        return Err(OmniError::NotFound(
+            "no member disk of the pool is reachable".into(),
+        ));
+    }
+    Ok(online.iter().map(|d| pool.pool_root(d)).collect())
+}
+
 /// Source for `rclone mount`: a union remote for multi-disk pools, the pool
 /// folder itself for single-disk pools.
 pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
+    let roots = merged_upstreams(pool)?;
+    // rclone refuses an upstream that does not exist, so every reachable disk
+    // must have its pool folder
+    for r in &roots {
+        std::fs::create_dir_all(r)?;
+    }
+    if roots.len() == 1 {
+        // no remote needed — mounting the folder directly avoids rclone's
+        // "local" remote defaulting to the current working directory
+        return Ok(roots[0].to_string_lossy().to_string());
+    }
+
     let (bin, env) = crate::tools::rclone_command()
         .ok_or_else(|| OmniError::External("rclone tidak ditemukan di dalam aplikasi".into()))?;
     let name = merged_remote_name(&pool.id);
-    let upstreams = pool
-        .disks
+    let upstreams = roots
         .iter()
-        .map(|d| pool.pool_root(d).to_string_lossy().to_string())
+        .map(|r| win_path(r))
         .collect::<Vec<_>>()
         .join(" ");
-    if upstreams.is_empty() {
-        return Err(OmniError::Invalid("pool tidak punya disk".into()));
-    }
-    if pool.disks.len() == 1 {
-        // no remote needed — mounting the folder directly avoids rclone's
-        // "local" remote defaulting to the current working directory
-        return Ok(pool.pool_root(&pool.disks[0]).to_string_lossy().to_string());
-    }
 
     let run = |args: &[&str]| -> Result<String> {
         let mut cmd = std::process::Command::new(&bin);
@@ -343,11 +365,6 @@ pub fn ensure_merged_remote(pool: &crate::pool::Pool) -> Result<String> {
 
     // delete first: `config create` refuses to overwrite an existing remote
     let _ = run(&["config", "delete", &name]);
-    if pool.disks.len() == 1 {
-        // union needs at least two upstreams; a single-disk pool is mounted
-        // directly from its folder
-        return Ok(pool.pool_root(&pool.disks[0]).to_string_lossy().to_string());
-    }
     // `union` merges the namespaces of all member folders (combine would nest
     // them per upstream instead of merging).
     run(&["config", "create", &name, "union", "upstreams", &upstreams])?;
@@ -362,24 +379,38 @@ pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecor
     let (bin, env) = crate::tools::rclone_command()
         .ok_or_else(|| OmniError::External("rclone tidak ditemukan di dalam aplikasi".into()))?;
     let letter = normalize_letter(letter)?;
-    let source = ensure_merged_remote(pool)?;
     let mount_point = format!("{letter}:");
     let volname = pool.name.clone();
 
-    // a running mount holds a snapshot of the old disk set -> stop it first
+    // a running mount holds a snapshot of the old disk set -> stop it first;
+    // when the mount below fails nothing may be left running
     stop_mount_process(&letter);
+    // Windows keeps the letter busy for a moment after the process is gone
+    wait_for_free_letter(&letter, 10);
 
+    let source = ensure_merged_remote(pool)?;
+    // a union remote is a name ("omni-my-pool"), a single-disk pool is a folder
+    // path — only the former needs the trailing ":" for rclone
+    let remote = if pool.online_disks().len() > 1 {
+        format!("{source}:")
+    } else {
+        source.clone()
+    };
+    let port = free_port()?;
     let mut cmd = std::process::Command::new(&bin);
     cmd.args([
-        "mount",
-        &source,
-        &mount_point,
+        "serve",
+        "webdav",
+        &remote,
+        "--addr",
+        &format!("127.0.0.1:{port}"),
         // writes go straight to the pool folders (no VFS cache in between)
         "--vfs-cache-mode",
         "off",
-        "--volname",
-        &volname,
     ]);
+    // the server runs in the background: it must not hold our stdout/stderr open
+    cmd.stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
     for (k, v) in &env {
         cmd.env(k, v);
     }
@@ -389,15 +420,20 @@ pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecor
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let child = cmd
+    let mut child = cmd
         .spawn()
-        .map_err(|e| OmniError::External(format!("gagal menjalankan rclone mount: {e}")))?;
+        .map_err(|e| OmniError::External(format!("gagal menjalankan rclone serve: {e}")))?;
+
+    // wait for the WebDAV server to answer, then map it to the drive letter
+    let url = format!("http://127.0.0.1:{port}/");
+    wait_for_http(&url, 15);
+    map_network_drive(&letter, &url)?;
 
     let rec = MountRecord {
         id: format!("merged-{letter}-{}", now_unix()),
         letter,
         label: pool.name.clone(),
-        target: format!("rclone:{source}"),
+        target: url,
         kind: MountKind::MergedPool,
         pool_id: Some(pool.id.clone()),
         created_unix: now_unix(),
@@ -405,7 +441,10 @@ pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecor
     let mut list = list_mounts();
     list.retain(|m| m.letter != rec.letter);
     list.push(rec.clone());
-    save_mounts(&list)?;
+    if let Err(e) = save_mounts(&list) {
+        let _ = child.kill(); // no stale rclone process left behind
+        return Err(e);
+    }
     // keep the pid so the app can stop the mount later
     let mut pids = store::read_json::<BTreeMap<String, u32>>(&store::data_dir().join("mount-pids.json"))
         .unwrap_or_default();
@@ -414,23 +453,67 @@ pub fn mount_merged(pool: &crate::pool::Pool, letter: &str) -> Result<MountRecor
     Ok(rec)
 }
 
+/// Wait until the drive letter is free again (Windows releases it a moment
+/// after the mount process is gone).
+fn wait_for_free_letter(letter: &str, timeout_secs: u64) {
+    let letter = letter.to_uppercase();
+    for _ in 0..(timeout_secs * 10) {
+        if !system_letters().iter().any(|l| l == &letter) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Stop the rclone mount process behind a drive letter (if any).
 fn stop_mount_process(letter: &str) {
     let letter = letter.to_uppercase();
     let mut pids = store::read_json::<BTreeMap<String, u32>>(&store::data_dir().join("mount-pids.json"))
         .unwrap_or_default();
     if let Some(pid) = pids.remove(&letter) {
-        #[cfg(windows)]
-        {
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/F"])
-                .output();
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = std::process::Command::new("kill").arg(pid.to_string()).output();
-        }
+        kill_pid(pid);
         let _ = store::write_json(&store::data_dir().join("mount-pids.json"), &pids);
+    }
+    // the merged drive is a WebDAV mapping: drop it, otherwise the letter
+    // stays taken ("local device name is already in use")
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("net")
+            .args(["use", &format!("{letter}:"), "/delete", "/y"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+    }
+    // the pid file can be stale (e.g. a mount started by another tool), so
+    // also kill any rclone that still mounts this letter
+    #[cfg(windows)]
+    {
+        let script = format!(
+            "Get-CimInstance Win32_Process -Filter \"Name='rclone.exe'\" | \
+             Where-Object {{ $_.CommandLine -match 'mount .* {letter}:' }} | \
+             ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}",
+            letter = letter
+        );
+        let _ = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+fn kill_pid(pid: u32) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("kill").arg(pid.to_string()).output();
     }
 }
 
@@ -455,7 +538,74 @@ pub fn remount_merged(pool_id: &str) -> Result<bool> {
 pub fn unmount_merged(letter: &str) -> Result<()> {
     let letter = normalize_letter(letter)?;
     stop_mount_process(&letter);
-    unmount(&letter)
+    // the drive is a WebDAV mapping, not a subst/DefineDosDevice
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("net")
+            .args(["use", &format!("{letter}:"), "/delete", "/y"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("fusermount").arg("-u").arg(&letter).output();
+    }
+    wait_for_free_letter(&letter, 5);
+    Ok(())
+}
+
+/// Free TCP port on loopback (for the rclone WebDAV server).
+fn free_port() -> Result<u16> {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .map(|l| l.local_addr().map(|a| a.port()).unwrap_or(8099))
+        .map_err(|e| OmniError::External(e.to_string()))
+}
+
+/// Poll the WebDAV server until it answers (up to `timeout_secs`).
+fn wait_for_http(url: &str, timeout_secs: u64) -> bool {
+    let client = std::net::TcpStream::connect_timeout(
+        &format!("127.0.0.1:{}", url.rsplit(':').next().unwrap_or("80")).parse().unwrap_or_else(|_| "127.0.0.1:80".parse().unwrap()),
+        std::time::Duration::from_secs(1),
+    );
+    if client.is_ok() {
+        return true;
+    }
+    for _ in 0..(timeout_secs * 2) {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if std::net::TcpStream::connect_timeout(
+            &format!("127.0.0.1:{}", url.rsplit(':').next().unwrap_or("80")).parse().unwrap_or_else(|_| "127.0.0.1:80".parse().unwrap()),
+            std::time::Duration::from_secs(1),
+        )
+        .is_ok()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Map `url` to `letter` as a Windows drive letter (WebDAV).
+fn map_network_drive(letter: &str, url: &str) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("net")
+            .args(["use", &format!("{letter}:"), url, "/persistent:no"])
+            .output()
+            .map_err(|e| OmniError::External(format!("net use gagal: {e}")))?;
+        if !out.status.success() {
+            return Err(OmniError::External(format!(
+                "net use {} gagal: {}",
+                letter,
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (letter, url);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -481,4 +631,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn merged_source_skips_offline_disk() {
+        let base = std::env::temp_dir().join(format!("omni-merged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut pool = crate::pool::Pool::new("merged");
+        pool.add_disk("d1", "D1", base.join("d1")).unwrap();
+        pool.add_disk("d2", "D2", base.join("d2")).unwrap();
+        pool.add_disk("d3", "D3", base.join("d3")).unwrap();
+        let root1 = pool.pool_root(pool.disk("d1").unwrap());
+        let root2 = pool.pool_root(pool.disk("d2").unwrap());
+        // d3 is pulled out of the machine
+        std::fs::remove_dir_all(base.join("d3")).unwrap();
+
+        // the union only gets the reachable disks
+        let roots = merged_upstreams(&pool).unwrap();
+        assert_eq!(roots, vec![root1.clone(), root2.clone()]);
+
+        // one disk left -> its pool folder is mounted directly
+        std::fs::remove_dir_all(base.join("d2")).unwrap();
+        let src = ensure_merged_remote(&pool).unwrap();
+        assert_eq!(src, root1.to_string_lossy().to_string());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn merged_source_errors_when_no_disk_is_reachable() {
+        let base = std::env::temp_dir().join(format!("omni-merged-off-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut pool = crate::pool::Pool::new("merged-off");
+        pool.add_disk("d1", "D1", base.join("d1")).unwrap();
+        pool.add_disk("d2", "D2", base.join("d2")).unwrap();
+        std::fs::remove_dir_all(base.join("d1")).unwrap();
+        std::fs::remove_dir_all(base.join("d2")).unwrap();
+
+        let err = ensure_merged_remote(&pool).unwrap_err();
+        assert!(err.to_string().contains("reachable"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

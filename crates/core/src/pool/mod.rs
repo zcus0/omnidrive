@@ -47,6 +47,12 @@ pub struct PoolDisk {
     /// Effective limit is the smaller of the two.
     #[serde(default)]
     pub quota_bytes: u64,
+    /// The disk folder is gone (unplugged / removed): its files are not
+    /// available for now, the rest of the pool keeps working.
+    /// Set by [`Pool::refresh_offline_flags`]; the live state is
+    /// [`PoolDisk::is_online`].
+    #[serde(default)]
+    pub offline: bool,
 }
 
 impl PoolDisk {
@@ -60,11 +66,21 @@ impl PoolDisk {
             read_only: false,
             quota_pct: 0,
             quota_bytes: 0,
+            offline: false,
         }
+    }
+
+    /// Is the disk folder reachable right now (not unplugged / removed)?
+    pub fn is_online(&self) -> bool {
+        self.path.is_dir()
     }
 
     /// Capacity of the underlying filesystem (falls back to the stored value).
     pub fn total_space(&self) -> u64 {
+        if !self.is_online() {
+            // the drive is gone: the space of its parent folder is not its own
+            return self.capacity;
+        }
         let (total, _) = fsutil::space_or_zero(&self.path);
         if total > 0 {
             total
@@ -74,6 +90,9 @@ impl PoolDisk {
     }
 
     pub fn free_space(&self) -> u64 {
+        if !self.is_online() {
+            return 0;
+        }
         let (_, free) = fsutil::space_or_zero(&self.path);
         if free > 0 {
             free
@@ -272,6 +291,14 @@ impl Pool {
     ) -> Result<()> {
         let path: PathBuf = path.into();
         std::fs::create_dir_all(&path)?;
+        // store the native, plain path: canonicalize() returns a verbatim
+        // \\?\C:\... path that rclone cannot use as an upstream
+        let path = std::fs::canonicalize(&path)
+            .map(|p| {
+                let s = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+                PathBuf::from(s)
+            })
+            .unwrap_or(path);
         let id = id.into();
         if self.disks.iter().any(|d| d.id == id) {
             return Err(OmniError::Invalid(format!("disk '{id}' already in pool")));
@@ -292,6 +319,32 @@ impl Pool {
         self.disks.iter_mut().find(|d| d.id == id)
     }
 
+    /// Is this member disk reachable right now (its root folder exists)?
+    pub fn is_online(&self, disk_id: &str) -> bool {
+        self.disk(disk_id).is_some_and(|d| d.is_online())
+    }
+
+    /// Refresh the `offline` flag of every member disk.
+    ///
+    /// A disk whose folder is gone (unplugged / removed) is marked offline so
+    /// the UI can show it. Pool files live per file/folder on each disk, so a
+    /// missing disk only removes the files that lived on it.
+    pub fn refresh_offline_flags(&mut self) {
+        for d in &mut self.disks {
+            d.offline = !d.is_online();
+        }
+    }
+
+    /// Number of member disks that are reachable right now.
+    fn online_count(&self) -> usize {
+        self.disks.iter().filter(|d| d.is_online()).count()
+    }
+
+    /// Member disks that are reachable right now.
+    pub fn online_disks(&self) -> Vec<&PoolDisk> {
+        self.disks.iter().filter(|d| d.is_online()).collect()
+    }
+
     /// Folder of this pool inside one member disk.
     pub fn pool_root(&self, disk: &PoolDisk) -> PathBuf {
         disk.path.join("OmniPool").join(&self.id)
@@ -309,7 +362,16 @@ impl Pool {
 
     /// Duplication level that applies to a specific file: the longest matching
     /// folder rule wins, otherwise the pool default.
+    ///
+    /// Capped by the number of disks that are reachable right now: an
+    /// unplugged disk cannot hold a copy, so the pool must not ask for more
+    /// copies than the remaining disks can store.
     pub fn duplication_for(&self, rel: &str) -> usize {
+        self.duplication_for_online(rel, self.online_count())
+    }
+
+    /// `duplication_for` with an already counted number of reachable disks.
+    fn duplication_for_online(&self, rel: &str, online: usize) -> usize {
         let folder = rel.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
         let mut best: Option<(usize, usize)> = None; // (prefix length, duplication)
         for r in &self.folder_rules {
@@ -322,13 +384,17 @@ impl Pool {
                 best = Some((prefix.len(), r.duplication.max(1)));
             }
         }
-        best.map(|(_, d)| d).unwrap_or_else(|| self.duplication_level())
+        let want = best.map(|(_, d)| d).unwrap_or_else(|| self.duplication_level());
+        want.min(online.max(1))
     }
 
     /// Write the manifest into every member disk (recovery copy).
     pub fn write_manifests(&self) -> Result<()> {
         let manifest = serde_json::to_vec_pretty(self)?;
         for d in &self.disks {
+            if !d.is_online() {
+                continue; // the disk is gone: it cannot hold a copy
+            }
             let root = self.pool_root(d);
             std::fs::create_dir_all(&root)?;
             let _ = std::fs::write(root.join("pool.json"), &manifest);
@@ -340,7 +406,12 @@ impl Pool {
     pub fn candidates(&self, rel: &str, size: u64) -> Vec<&PoolDisk> {
         let name = rel.rsplit('/').next().unwrap_or(rel);
         let folder = rel.rsplit_once('/').map(|(f, _)| f).unwrap_or("");
-        let mut allowed: Vec<&PoolDisk> = self.disks.iter().filter(|d| !d.damaged).collect();
+        // an offline disk cannot hold anything: never place a file on it
+        let mut allowed: Vec<&PoolDisk> = self
+            .disks
+            .iter()
+            .filter(|d| !d.damaged && d.is_online())
+            .collect();
 
         for rule in &self.rules {
             if rule.matches(name, size, folder) {
@@ -371,6 +442,7 @@ impl Pool {
 
     /// Choose the disks that should hold `rel` (up to its duplication level).
     pub fn choose_disks(&self, rel: &str, size: u64) -> Result<Vec<String>> {
+        // only reachable disks can hold a copy
         let want = self.duplication_for(rel);
         let usable = self.candidates(rel, size);
         if usable.len() < want {
@@ -479,9 +551,12 @@ impl Pool {
     /// Index of every file in the pool and where the copies live.
     pub fn file_index(&self) -> BTreeMap<String, PoolFile> {
         let mut index: BTreeMap<String, PoolFile> = BTreeMap::new();
+        let online = self.online_count();
         for d in &self.disks {
             let root = self.pool_root(d);
             if !root.is_dir() {
+                // the disk is offline: pool files live per file/folder, so a
+                // missing disk only removes the files that lived on it
                 continue;
             }
             for p in crate::walk_files(&root) {
@@ -516,7 +591,7 @@ impl Pool {
         }
         for f in index.values_mut() {
             f.copies.sort();
-            f.degraded = f.copies.len() < self.duplication_for(&f.path);
+            f.degraded = f.copies.len() < self.duplication_for_online(&f.path, online);
         }
         index
     }
@@ -536,8 +611,9 @@ impl Pool {
     /// Verify redundancy and integrity of every file.
     pub fn verify(&self) -> VerifyReport {
         let mut rep = VerifyReport::default();
+        let online = self.online_count();
         for f in self.file_index().into_values() {
-            let want = self.duplication_for(&f.path);
+            let want = self.duplication_for_online(&f.path, online);
             rep.checked += 1;
             if f.copies.len() < want {
                 rep.missing_copies += 1;
@@ -549,7 +625,11 @@ impl Pool {
             let mut sizes: Vec<u64> = Vec::new();
             for d in &self.disks {
                 if f.copies.contains(&d.id) {
-                    sizes.push(self.file_path(d, &f.path).metadata().map(|m| m.len()).unwrap_or(0));
+                    // a copy that cannot be read is a missing copy, not a
+                    // size mismatch
+                    if let Ok(m) = self.file_path(d, &f.path).metadata() {
+                        sizes.push(m.len());
+                    }
                 }
             }
             if sizes.iter().any(|s| *s != f.size) {
@@ -563,8 +643,9 @@ impl Pool {
     /// Self-healing: recreate missing copies from a healthy one.
     pub fn repair(&self) -> Result<usize> {
         let mut repaired = 0;
+        let online = self.online_count();
         for f in self.file_index().into_values() {
-            let want = self.duplication_for(&f.path);
+            let want = self.duplication_for_online(&f.path, online);
             if f.copies.len() >= want {
                 continue;
             }
@@ -574,7 +655,9 @@ impl Pool {
             let missing = self
                 .disks
                 .iter()
-                .filter(|d| !f.copies.contains(&d.id) && !d.damaged && !d.read_only)
+                .filter(|d| {
+                    !f.copies.contains(&d.id) && !d.damaged && !d.read_only && d.is_online()
+                })
                 .cloned()
                 .collect::<Vec<_>>();
             for disk in missing {
@@ -598,10 +681,9 @@ impl Pool {
     /// This is what happens when a disk is removed from the pool: nothing is
     /// left behind, the pool stays complete.
     pub fn migrate_disk_files(&self, disk_id: &str) -> Result<usize> {
-        let source = self
-            .disk(disk_id)
-            .ok_or_else(|| OmniError::NotFound(format!("disk '{disk_id}' not found")))?
-            .clone();
+        let Some(source) = self.disk(disk_id).cloned() else {
+            return Ok(0); // the disk is already gone: there is nothing to move
+        };
         let root = self.pool_root(&source);
         if !root.is_dir() {
             return Ok(0);
@@ -758,7 +840,8 @@ impl Pool {
             capacity_bytes: capacity,
             free_bytes: free,
             degraded_files: degraded,
-            healthy_disks: self.disks.iter().filter(|d| !d.damaged).count(),
+            // an unplugged disk is not healthy: it holds nothing right now
+            healthy_disks: self.disks.iter().filter(|d| !d.damaged && d.is_online()).count(),
             total_disks: self.disks.len(),
         }
     }
@@ -794,6 +877,17 @@ mod tests {
             roots.push(r);
         }
         (p, roots)
+    }
+
+    #[test]
+    fn disk_online_follows_its_folder() {
+        let (p, roots) = make_pool("online", 2, 1);
+        assert!(p.is_online("d0"));
+        assert!(!p.is_online("nope"));
+        // the disk is pulled out of the machine
+        std::fs::remove_dir_all(&roots[1]).unwrap();
+        assert!(!p.is_online("d1"));
+        let _ = std::fs::remove_dir_all(roots[0].parent().unwrap());
     }
 
     #[test]
@@ -995,5 +1089,92 @@ mod tests {
         assert_eq!(p.read_file("data/a.txt").unwrap(), b"content");
         assert!(!p.file_path(p.disk(&holder).unwrap(), "data/a.txt").is_file());
         let _ = std::fs::remove_dir_all(roots[0].parent().unwrap());
+    }
+
+    /// Build a pool with two disks, a file on each of them, then unplug d1.
+    fn pool_with_unplugged_disk(name: &str) -> (Pool, PathBuf, PathBuf) {
+        let (p, roots) = make_pool(name, 2, 1);
+        // one file on d0, one on d1
+        for (id, rel) in [("d0", "keep/a.txt"), ("d1", "lost/b.txt")] {
+            let disk = p.disk(id).unwrap().clone();
+            let path = p.file_path(&disk, rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"data").unwrap();
+        }
+        // the disk is unplugged: its folder is gone
+        std::fs::remove_dir_all(&roots[1]).unwrap();
+        (p, roots[0].clone(), roots[1].clone())
+    }
+
+    #[test]
+    fn file_index_skips_an_unplugged_disk() {
+        let (p, d0, d1) = pool_with_unplugged_disk("offline-index");
+        let idx = p.file_index();
+        // the file of the remaining disk is still listed
+        assert!(idx.contains_key("keep/a.txt"));
+        // the file that lived only on the unplugged disk is simply gone
+        assert!(!idx.contains_key("lost/b.txt"));
+        assert_eq!(idx["keep/a.txt"].copies, vec!["d0".to_string()]);
+        let _ = std::fs::remove_dir_all(d0.parent().unwrap());
+        let _ = d1;
+    }
+
+    #[test]
+    fn migrate_disk_files_on_an_unplugged_disk_is_a_no_op() {
+        let (p, d0, _d1) = pool_with_unplugged_disk("offline-migrate");
+        // the disk is gone: there is nothing to move, and no error
+        assert_eq!(p.migrate_disk_files("d1").unwrap(), 0);
+        // an unknown disk is treated the same way
+        assert_eq!(p.migrate_disk_files("nope").unwrap(), 0);
+        let _ = std::fs::remove_dir_all(d0.parent().unwrap());
+    }
+
+    #[test]
+    fn repair_works_with_an_unplugged_disk() {
+        let (p, d0, _d1) = pool_with_unplugged_disk("offline-repair");
+        // must not fail because of the missing disk
+        let repaired = p.repair().unwrap();
+        assert_eq!(repaired, 0);
+        // the remaining disk still holds its file
+        assert_eq!(p.read_file("keep/a.txt").unwrap(), b"data");
+        let _ = std::fs::remove_dir_all(d0.parent().unwrap());
+    }
+
+    #[test]
+    fn verify_and_stats_work_with_an_unplugged_disk() {
+        let (p, d0, _d1) = pool_with_unplugged_disk("offline-stats");
+        let report = p.verify();
+        assert_eq!(report.checked, 1);
+        assert_eq!(report.missing_copies, 0);
+        let s = p.stats();
+        assert_eq!(s.file_count, 1);
+        assert_eq!(s.total_disks, 2);
+        // the unplugged disk is not healthy any more
+        assert_eq!(s.healthy_disks, 1);
+        let _ = std::fs::remove_dir_all(d0.parent().unwrap());
+    }
+
+    #[test]
+    fn offline_flag_marks_the_missing_disk() {
+        let (mut p, d0, _d1) = pool_with_unplugged_disk("offline-flag");
+        p.refresh_offline_flags();
+        assert!(p.disk("d1").unwrap().offline);
+        assert!(!p.disk("d0").unwrap().offline);
+        let _ = std::fs::remove_dir_all(d0.parent().unwrap());
+    }
+
+    #[test]
+    fn files_are_never_placed_on_an_unplugged_disk() {
+        let (p, d0, _d1) = pool_with_unplugged_disk("offline-place");
+        let chosen = p.choose_disks("new.bin", 10).unwrap();
+        assert_eq!(chosen, vec!["d0".to_string()]);
+        let _ = std::fs::remove_dir_all(d0.parent().unwrap());
+    }
+
+    #[test]
+    fn old_pool_files_load_with_the_offline_flag_default() {
+        let json = r#"{"id":"old-2","name":"Old2","disks":[{"id":"d0","label":"D","path":"C:\\x","capacity":0,"damaged":false,"read_only":false}],"duplication":1,"rules":[],"created_unix":1}"#;
+        let pool: Pool = serde_json::from_str(json).expect("old pool file parses");
+        assert!(!pool.disks[0].offline);
     }
 }

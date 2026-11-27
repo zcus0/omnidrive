@@ -17,6 +17,18 @@ export default function Pools() {
     const list = await api.poolList();
     setPools(list);
     setSelected((cur) => (cur && list.some((p) => p.id === cur) ? cur : list[0]?.id ?? null));
+    // re-check which disks are reachable (a disk may have been unplugged)
+    for (const p of list) {
+      api
+        .poolRefreshHealth(p.id)
+        .then((r) => {
+          if (r.remounted) {
+            push('ok', `Filesystem ${p.name} diperbarui — disk yang tidak terjangkau dilewati`);
+          }
+          setPools((cur) => cur.map((x) => (x.id === p.id ? r.pool : x)));
+        })
+        .catch(() => undefined);
+    }
   };
 
   useEffect(() => {
@@ -338,6 +350,8 @@ function PoolDetail({
                     <td>
                       {d.damaged ? (
                         <Badge tone="err">rusak</Badge>
+                      ) : d.offline ? (
+                        <Badge tone="err">offline</Badge>
                       ) : d.over_quota ? (
                         <Badge tone="warn">di atas kuota</Badge>
                       ) : d.read_only ? (
@@ -1119,8 +1133,9 @@ function MountPoolModal({ pool, onClose, onDone }: { pool: Pool; onClose: () => 
       <p className="card-sub">
         {mode === 'merged' ? (
           <>
-            Filesystem gabungan: satu drive letter berisi semua file dari semua disk (rclone union + WinFsp).
-            Butuh WinFsp satu kali di Windows.
+            Filesystem gabungan: satu drive letter berisi semua file dari semua disk. Disajikan lewat rclone
+            union + WebDAV (Windows_client WebDAV membatasi file 50&nbsp;MB). File yang ditulis masuk ke pool lalu
+            disalin ke disk lain sesuai level duplikasi.
           </>
         ) : (
           <>Satu disk anggota pool di-mount sebagai drive letter biasa.</>

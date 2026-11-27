@@ -154,6 +154,7 @@ fn disk_dto(pool: &Pool, d: &PoolDisk) -> Value {
         "path": d.path.to_string_lossy(),
         "damaged": d.damaged,
         "read_only": d.read_only,
+        "offline": d.offline || !d.is_online(),
         "total_bytes": total,
         "free_bytes": free,
         "used_bytes": used,
@@ -321,6 +322,22 @@ pub fn pool_mount_merged(pool_id: String, letter: String) -> Result<Value, Strin
 pub fn pool_unmount_merged(letter: String) -> Result<Value, String> {
     omnidrive_core::drive::unmount_merged(&letter).map_err(|e| e.to_string())?;
     Ok(json!({ "unmounted": letter }))
+}
+
+/// Re-check which member disks are reachable and refresh the merged mount.
+///
+/// Called when the user opens the pool page: a disk that was unplugged is
+/// marked offline and the mounted filesystem is rebuilt from the disks that
+/// are still reachable — the remaining disk keeps working normally.
+#[tauri::command]
+pub fn pool_refresh_health(pool_id: String) -> Result<Value, String> {
+    let mut pool = pool_store()
+        .get(&pool_id)
+        .ok_or_else(|| format!("pool '{pool_id}' not found"))?;
+    pool.refresh_offline_flags();
+    let _ = pool_store().save_pool(&pool);
+    let remounted = omnidrive_core::drive::remount_merged(&pool_id).unwrap_or(false);
+    Ok(json!({ "pool": pool_dto(&pool), "remounted": remounted }))
 }
 
 /// Set the drive usage limiter for one disk (percent and/or absolute bytes).

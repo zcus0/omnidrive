@@ -71,17 +71,69 @@ fn add_dll_search_dir(path: &std::path::Path) {
 #[cfg(not(windows))]
 fn add_dll_search_dir(_path: &std::path::Path) {}
 
-/// Keep the pools at their duplication level.
+/// Keep the pools healthy while the app runs.
 ///
-/// Files written through a merged mount land on one member disk; this tick
-/// copies them to the others so the pool stays redundant like StableBit's
-/// background duplication.
+/// * Files written through a merged mount land on one member disk — this tick
+///   copies them to the others so the pool stays redundant.
+/// * A member disk that was unplugged is skipped by the merged mount, so the
+///   filesystem is rebuilt from the disks that are still reachable and the
+///   remaining disk keeps serving its files.
 fn start_duplication_watcher() {
-    std::thread::spawn(|| loop {
-        std::thread::sleep(std::time::Duration::from_secs(120));
+    // seed the state so the first tick does not needlessly remount
+    let store = omnidrive_core::pool::store::PoolStore::new();
+    let mut states: std::collections::BTreeMap<String, String> = Default::default();
+    for rec in omnidrive_core::drive::list_mounts() {
+        if rec.kind != omnidrive_core::drive::MountKind::MergedPool {
+            continue;
+        }
+        if let (Some(pool_id), Some(pool)) = (rec.pool_id.clone(), rec.pool_id.as_ref().and_then(|id| store.get(id))) {
+            let _ = pool_id;
+            states.insert(rec.letter.clone(), reachable_signature(&pool));
+        }
+    }
+    let _ = omnidrive_core::store::write_json(
+        &omnidrive_core::store::data_dir().join("mount-state.json"),
+        &states,
+    );
+
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
         let store = omnidrive_core::pool::store::PoolStore::new();
         let _ = store.repair_all();
+
+        let state_path = omnidrive_core::store::data_dir().join("mount-state.json");
+        let mut states: std::collections::BTreeMap<String, String> =
+            omnidrive_core::store::read_json(&state_path).unwrap_or_default();
+
+        for rec in omnidrive_core::drive::list_mounts() {
+            if rec.kind != omnidrive_core::drive::MountKind::MergedPool {
+                continue;
+            }
+            let Some(pool_id) = rec.pool_id.clone() else {
+                continue;
+            };
+            let Some(pool) = store.get(&pool_id) else {
+                continue;
+            };
+            // only remount when the set of reachable disks actually changed
+            let reachable = reachable_signature(&pool);
+            if states.get(&rec.letter) == Some(&reachable) {
+                continue;
+            }
+            let _ = omnidrive_core::drive::mount_merged(&pool, &rec.letter);
+            states.insert(rec.letter.clone(), reachable);
+        }
+        let _ = omnidrive_core::store::write_json(&state_path, &states);
     });
+}
+
+/// Which disks of the pool are reachable right now (as one comparable string).
+fn reachable_signature(pool: &omnidrive_core::pool::Pool) -> String {
+    pool.online_disks()
+        .iter()
+        .map(|d| pool.pool_root(d).to_string_lossy().to_string())
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 fn main() {
@@ -129,6 +181,7 @@ fn main() {
             commands::winfsp_install,
             commands::pool_enforce_quotas,
             commands::pool_set_folder_rules,
+            commands::pool_refresh_health,
             commands::pool_set_duplication,
             commands::pool_set_rules,
             commands::pool_files,

@@ -38,9 +38,15 @@ impl PoolStore {
     }
 
     fn load(&self) -> Vec<Pool> {
-        store::read_json::<PoolFile>(&self.path)
+        let mut pools = store::read_json::<PoolFile>(&self.path)
             .map(|f| f.pools)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // a disk can be unplugged between two runs: mark it before handing
+        // the pool out, so the UI shows the real state
+        for p in &mut pools {
+            p.refresh_offline_flags();
+        }
+        pools
     }
 
     fn save(&self, pools: &[Pool]) -> Result<()> {
@@ -61,10 +67,12 @@ impl PoolStore {
     }
 
     pub fn save_pool(&self, pool: &Pool) -> Result<()> {
+        let mut pool = pool.clone();
+        pool.refresh_offline_flags();
         let mut pools = self.load();
         match pools.iter_mut().find(|p| p.id == pool.id) {
-            Some(slot) => *slot = pool.clone(),
-            None => pools.push(pool.clone()),
+            Some(slot) => *slot = pool,
+            None => pools.push(pool),
         }
         self.save(&pools)
     }
