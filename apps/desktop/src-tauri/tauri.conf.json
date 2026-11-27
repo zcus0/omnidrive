@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OmniDrive",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "identifier": "dev.zcus.omnidrive",
   "build": {
     "frontendDist": "../dist",
@@ -68,7 +68,7 @@
       "active": true,
       "dialog": true,
       "endpoints": [
-        "https://github.com/zcus0/omnidrive/releases/latest/download/latest.json"
+        "https://github.com/zcus0/omnidrive-releases/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyMDBDNUUyOTA5RjMxQjUKUldTMU1aK1E0c1VBRXV3U3lRNGcydDgvbWNsemJGS09PbU1RTWRQcmpGMVRkeHZxTkgwVmtWNDEK",
       "windows": {
