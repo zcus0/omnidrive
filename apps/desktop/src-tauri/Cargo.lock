@@ -2464,7 +2464,7 @@ dependencies = [
 
 [[package]]
 name = "omnidrive-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2474,7 +2474,7 @@ dependencies = [
 
 [[package]]
 name = "omnidrive-desktop"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "omnidrive-core",
  "serde",

@@ -1,6 +1,6 @@
 [package]
 name = "omnidrive-desktop"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 # Standalone (excluded from core workspace): build on a dev machine with
 # Tauri prerequisites — see BUILD.md.
