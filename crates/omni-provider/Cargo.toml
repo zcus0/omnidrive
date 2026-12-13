@@ -1,0 +1,30 @@
+[package]
+name = "omni-provider"
+description = "Every storage backend: local, SFTP, FTP, WebDAV, SMB, S3, and the cloud APIs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+omni-core.workspace = true
+omni-vfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+sha2.workspace = true
+sha1.workspace = true
+md-5.workspace = true
+hmac.workspace = true
+base64.workspace = true
+hex.workspace = true
+ureq = { version = "2", features = ["tls", "json", "native-tls"] }
+url.workspace = true
+rand.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

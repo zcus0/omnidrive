@@ -1,0 +1,22 @@
+[package]
+name = "omni-mount"
+description = "Air Live Drive equivalent: expose any VFS as a real filesystem (FUSE / WinFsp)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fuser = "0.19"
+omni-core.workspace = true
+omni-vfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

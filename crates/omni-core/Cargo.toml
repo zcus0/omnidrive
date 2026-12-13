@@ -1,0 +1,26 @@
+[package]
+name = "omni-core"
+description = "Shared primitives: errors, paths, atomic storage, hashing, progress, events, settings, logging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+crossbeam-channel.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+crc32fast.workspace = true
+dirs = "6"
+libc = "0.2"
+
+[features]
+# Exposes the test-only environment helper to other crates' tests.
+testenv = []

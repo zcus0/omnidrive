@@ -1,0 +1,20 @@
+[package]
+name = "omni-sync"
+description = "Air Explorer sync engine: mirror, two-way and incremental jobs with scheduling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+omni-core.workspace = true
+omni-vfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+crc32fast.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

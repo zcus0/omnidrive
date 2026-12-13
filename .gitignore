@@ -1,20 +1,19 @@
-target/
-node_modules/
-dist/
-release-assets/
-*.deb
-*.AppImage
-*.sig
-latest.json
-*.log
+/target
+**/*.rs.bk
 
-# Tauri signer private key — JANGAN PERNAH commit
+# Never commit credentials, tokens or keys
 *.key
 *.pem
-omnidrive.key
+*.p12
+tokens/
+.env
 
-# TypeScript incremental build cache
-*.tsbuildinfo
+# Local state
+*.log
+release-assets/
+latest.json
 
-# Tool binaries bundled into the installer (fetched by scripts/fetch-optional-tools.*)
-apps/desktop/src-tauri/resources/tools/
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

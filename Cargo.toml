@@ -1,12 +1,76 @@
 [workspace]
-members = ["crates/core"]
-exclude = ["apps/desktop/src-tauri"]
 resolver = "2"
+members = [
+    "crates/omni-core",
+    "crates/omni-vfs",
+    "crates/omni-provider",
+    "crates/omni-mount",
+    "crates/omni-pool",
+    "crates/omni-cluster",
+    "crates/omni-analyzer",
+    "crates/omni-sync",
+    "crates/omni-scanner",
+    "crates/omni-index",
+    "crates/omni-server",
+    "crates/omni-cli",
+    "crates/omni-gui",
+]
 
-# Lightweight release binary (user requirement: app must be ringan)
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+repository = "https://github.com/zcus0/omnidrive"
+
+[workspace.dependencies]
+omni-core = { path = "crates/omni-core" }
+omni-vfs = { path = "crates/omni-vfs" }
+omni-provider = { path = "crates/omni-provider" }
+omni-mount = { path = "crates/omni-mount" }
+omni-pool = { path = "crates/omni-pool" }
+omni-cluster = { path = "crates/omni-cluster" }
+omni-analyzer = { path = "crates/omni-analyzer" }
+omni-sync = { path = "crates/omni-sync" }
+omni-scanner = { path = "crates/omni-scanner" }
+omni-index = { path = "crates/omni-index" }
+omni-server = { path = "crates/omni-server" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+parking_lot = "0.12"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+crossbeam-channel = "0.5"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rayon = "1"
+glob = "0.3"
+crc32fast = "1"
+hmac = "0.12"
+sha2 = "0.10"
+sha1 = "0.10"
+md-5 = "0.10"
+base64 = "0.22"
+hex = "0.4"
+ureq = { version = "2", features = ["tls", "json"] }
+url = "2"
+aes-gcm = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+libc = "0.2"
+fuser = "0.19"
+percent-encoding = "2"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+
 [profile.release]
-lto = true
+lto = "fat"
 codegen-units = 1
-strip = true
-opt-level = "s"
+strip = "symbols"
 panic = "abort"
+opt-level = "s"
+
+[profile.release-fast]
+inherits = "release"
+opt-level = 3
+lto = "thin"

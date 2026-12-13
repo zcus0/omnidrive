@@ -1,0 +1,30 @@
+[package]
+name = "omni-server"
+description = "Local control daemon: HTTP+JSON API and the app service layer shared by GUI and CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+omni-core.workspace = true
+omni-vfs.workspace = true
+omni-provider.workspace = true
+omni-pool.workspace = true
+omni-cluster.workspace = true
+omni-mount.workspace = true
+omni-analyzer.workspace = true
+omni-sync.workspace = true
+omni-scanner.workspace = true
+omni-index.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+ureq.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+omni-core = { workspace = true, features = ["testenv"] }
+tempfile = "3"

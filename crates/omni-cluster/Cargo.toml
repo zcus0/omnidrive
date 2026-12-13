@@ -1,0 +1,22 @@
+[package]
+name = "omni-cluster"
+description = "Air Cluster equivalent: many cloud accounts as one volume with redundancy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+omni-core.workspace = true
+omni-vfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+aes-gcm = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

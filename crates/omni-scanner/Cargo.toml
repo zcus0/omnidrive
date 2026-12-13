@@ -1,0 +1,20 @@
+[package]
+name = "omni-scanner"
+description = "StableBit Scanner equivalent: SMART health, surface scans, evacuation off failing disks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+omni-core.workspace = true
+omni-vfs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+omni-core = { workspace = true, features = ["testenv"] }
+tempfile = "3"

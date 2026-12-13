@@ -1,0 +1,19 @@
+[package]
+name = "omni-cli"
+description = "Command line interface: script everything the GUI can do"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "omni"
+path = "src/main.rs"
+
+[dependencies]
+omni-core.workspace = true
+omni-vfs.workspace = true
+omni-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
