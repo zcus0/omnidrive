@@ -71,7 +71,7 @@ pub fn save_credentials(id: &str, creds: &Credentials) -> Result<()> {
             f.sync_all()?;
         }
         std::fs::rename(&tmp, &path)?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(unix))]
     {

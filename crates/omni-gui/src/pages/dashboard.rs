@@ -270,11 +270,10 @@ fn alerts_card(app: &mut App, ui: &mut Ui, pal: &Palette, d: &omni_server::dto::
                         color,
                     );
                 }
-                if resp.clicked() {
-                    if a.action.as_deref() == Some("Open") {
+                if resp.clicked()
+                    && a.action.as_deref() == Some("Open") {
                         app.go(Tab::Health);
                     }
-                }
                 ui.add_space(2.0);
             }
         });

@@ -169,9 +169,9 @@ pub fn style_for(p: &Palette, density: u8, scale: f32) -> egui::Style {
         _ => Space::ROW_H,
     };
     let gap = match density {
-        0 => Space::XS as f32,
-        2 => Space::MD as f32,
-        _ => Space::SM as f32,
+        0 => Space::XS,
+        2 => Space::MD,
+        _ => Space::SM,
     };
 
     style.spacing.item_spacing = Vec2::new(gap, gap * 0.75);

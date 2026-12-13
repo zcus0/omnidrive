@@ -119,19 +119,6 @@ pub struct ConfirmState {
     pub command: Option<Command>,
 }
 
-impl Default for AddBackendState {
-    fn default() -> Self {
-        Self {
-            kind: None,
-            name: String::new(),
-            values: BTreeMap::new(),
-            username: String::new(),
-            password: String::new(),
-            error: None,
-            step: 0,
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct ProviderFieldsState {
@@ -160,6 +147,7 @@ impl Default for ProviderFieldsState {
 }
 
 #[derive(Clone)]
+#[derive(Default)]
 pub struct AddBackendState {
     pub kind: Option<BackendKind>,
     pub name: String,
@@ -530,11 +518,10 @@ impl App {
                     self.load_pane(false);
                 }
             }
-            Tab::Analyze => {
-                if self.analysis.is_none() && self.analyze_load == Load::Idle {
+            Tab::Analyze
+                if self.analysis.is_none() && self.analyze_load == Load::Idle => {
                     self.run_analysis();
                 }
-            }
             _ => {}
         }
     }
@@ -738,12 +725,12 @@ impl App {
                     }
                 }
                 Event::Mount {
-                    mountpoint, error, ..
+                    mountpoint,
+                    error: Some(e),
+                    ..
                 } => {
-                    if let Some(e) = error {
-                        self.shell
-                            .toast(0.0, crate::theme::Tone::Err, format!("{mountpoint}: {e}"));
-                    }
+                    self.shell
+                        .toast(0.0, crate::theme::Tone::Err, format!("{mountpoint}: {e}"));
                 }
                 _ => {}
             }

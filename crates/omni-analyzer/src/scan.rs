@@ -153,7 +153,7 @@ impl<'a> Scanner<'a> {
                 });
                 // Keep the vec bounded: sort and truncate when it grows.
                 if top.len() > self.opts.top * 8 {
-                    top.sort_by(|x, y| y.size.cmp(&x.size));
+                    top.sort_by_key(|f| std::cmp::Reverse(f.size));
                     top.truncate(self.opts.top);
                 }
 
@@ -166,7 +166,7 @@ impl<'a> Scanner<'a> {
             }
         }
 
-        top.sort_by(|x, y| y.size.cmp(&x.size));
+        top.sort_by_key(|f| std::cmp::Reverse(f.size));
         top.truncate(self.opts.top);
         a.largest = top;
 
@@ -183,7 +183,7 @@ impl<'a> Scanner<'a> {
                 share: bytes as f32 / total as f32,
             });
         }
-        a.by_category.sort_by(|x, y| y.bytes.cmp(&x.bytes));
+        a.by_category.sort_by_key(|b| std::cmp::Reverse(b.bytes));
 
         for (y, (bytes, files)) in years {
             a.by_year.push(Bucket {
@@ -216,7 +216,7 @@ pub fn children(vfs: &dyn Vfs, path: &str) -> Result<Vec<FileRef>> {
             modified: e.modified,
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     Ok(out)
 }
 

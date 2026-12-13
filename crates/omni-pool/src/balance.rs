@@ -100,7 +100,7 @@ pub fn plan(pool: &Pool) -> Plan {
     let mut plan = Plan::default();
     // Largest files first: fewer moves for the same effect.
     let mut files: Vec<&IndexEntry> = idx.files.values().collect();
-    files.sort_by(|a, b| b.size.cmp(&a.size));
+    files.sort_by_key(|f| std::cmp::Reverse(f.size));
 
     for entry in files {
         if entry.copies.len() < 2 {

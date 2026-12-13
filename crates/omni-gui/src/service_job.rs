@@ -30,11 +30,7 @@ pub fn run_copy(svc: &Arc<Service>, req: CopyRequest, cancel: Cancel) -> Result<
     let dst = svc.backend(&req.dst_backend)?;
     let settings = svc.settings_snapshot();
     let opts = CopyOptions {
-        mode: if req.move_after {
-            transfer::Mode::Copy
-        } else {
-            transfer::Mode::Copy
-        },
+        mode: transfer::Mode::Copy,
         conflict: settings.conflict_policy,
         verify: settings.verify_after_copy,
         rate_limit_bps: settings.bandwidth_limit_bytes(),

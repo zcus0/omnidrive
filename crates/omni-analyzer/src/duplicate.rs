@@ -211,7 +211,7 @@ pub fn find(
     }
 
     // Bigger wastes first: that is what the user wants to act on.
-    out.groups.sort_by(|a, b| b.reclaimable().cmp(&a.reclaimable()));
+    out.groups.sort_by_key(|g| std::cmp::Reverse(g.reclaimable()));
     Ok(out)
 }
 

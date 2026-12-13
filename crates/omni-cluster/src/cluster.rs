@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn prefixes_keep_members_separate() {
-        let (mut v, _) = volume(1, 1);
+        let (v, _) = volume(1, 1);
         {
             let mut c = v.cluster.write();
             c.members[0].prefix = "omnidrive".into();

@@ -124,8 +124,12 @@ pub struct Toast {
     pub tone: Tone,
     pub born: f64,
     pub ttl: f32,
-    pub action: Option<(&'static str, Box<dyn FnOnce()>)>,
+    pub action: Option<ToastAction>,
 }
+
+/// What a toast offers when clicked: a label and the work to do.
+pub type ToastAction = (&'static str, Box<dyn FnOnce()>);
+
 
 impl Shell {
     pub fn new(tab: Tab) -> Self {

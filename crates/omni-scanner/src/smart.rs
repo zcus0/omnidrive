@@ -221,7 +221,7 @@ pub fn list_devices() -> Vec<String> {
         let Ok(rd) = std::fs::read_dir(dir) else { continue };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
-            let looks_like_disk = (name.starts_with("sd") && name.len() == 3 && !name.ends_with('a') == false
+            let looks_like_disk = (name.starts_with("sd") && name.len() == 3 && name.ends_with('a')
                 || (name.starts_with("sd") && name.len() == 3))
                 || (name.starts_with("nvme") && name.ends_with("n1"))
                 || (name.starts_with("vd") && name.len() == 3)

@@ -283,13 +283,12 @@ fn disks(app: &mut App, ui: &mut Ui, pal: &Palette, pool: &omni_server::dto::Poo
                         });
 
                         ui.horizontal(|ui| {
-                            if d.damaged || !d.online {
-                                if widgets::button(ui, pal, "Evacuate", Btn::Danger, Some(Icon::Shield))
+                            if (d.damaged || !d.online)
+                                && widgets::button(ui, pal, "Evacuate", Btn::Danger, Some(Icon::Shield))
                                     .clicked()
                                 {
                                     evacuate = Some(d.id.clone());
                                 }
-                            }
                             if widgets::button(ui, pal, "", Btn::Ghost, Some(Icon::Close)).clicked() {
                                 remove = Some(d.id.clone());
                             }

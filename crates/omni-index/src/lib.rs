@@ -11,10 +11,3 @@ pub mod stats;
 pub use db::{Db, IndexEntry};
 pub use query::{Query, Sort};
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_compiles() {
-        assert!(true);
-    }
-}

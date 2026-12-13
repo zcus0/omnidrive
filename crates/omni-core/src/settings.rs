@@ -11,17 +11,14 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum Theme {
+    #[default]
     Dark,
     Light,
     System,
 }
 
-impl Default for Theme {
-    fn default() -> Self {
-        Theme::Dark
-    }
-}
 
 impl Theme {
     pub fn label(self) -> &'static str {
@@ -36,8 +33,10 @@ impl Theme {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ConflictPolicy {
     /// Newer mtime wins.
+    #[default]
     Newest,
     /// Source always overwrites destination.
     Source,
@@ -49,11 +48,6 @@ pub enum ConflictPolicy {
     Ask,
 }
 
-impl Default for ConflictPolicy {
-    fn default() -> Self {
-        ConflictPolicy::Newest
-    }
-}
 
 impl ConflictPolicy {
     pub fn label(self) -> &'static str {
@@ -76,16 +70,13 @@ impl ConflictPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SizeUnit {
+    #[default]
     Binary,
     Decimal,
 }
 
-impl Default for SizeUnit {
-    fn default() -> Self {
-        SizeUnit::Binary
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -283,10 +274,12 @@ mod tests {
 
     #[test]
     fn clamp_rejects_absurd_values() {
-        let mut s = Settings::default();
-        s.max_parallel_transfers = 9999;
-        s.ui_scale = 40.0;
-        s.window_size = [1.0, 1.0];
+        let mut s = Settings {
+            max_parallel_transfers: 9999,
+            ui_scale: 40.0,
+            window_size: [1.0, 1.0],
+            ..Default::default()
+        };
         s.clamp();
         assert_eq!(s.max_parallel_transfers, 32);
         assert_eq!(s.ui_scale, 2.0);
@@ -297,8 +290,10 @@ mod tests {
     fn save_then_load_roundtrips() {
         // Redirect the data dir so the test never touches the real config.
         let env = crate::testenv::TempData::new("settings-rt");
-        let mut s = Settings::default();
-        s.accent = "#ff0000".into();
+        let s = Settings {
+            accent: "#ff0000".into(),
+            ..Default::default()
+        };
         s.save().unwrap();
         assert_eq!(Settings::load().accent, "#ff0000");
         drop(env);

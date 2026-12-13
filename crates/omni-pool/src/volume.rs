@@ -115,9 +115,8 @@ pub fn write_stream(
     let data = std::fs::read(&spool);
     let _ = std::fs::remove_file(&spool);
     let data = data?;
-    write_bytes(pool, &rel, &data).map(|ids| {
+    write_bytes(pool, &rel, &data).inspect(|_ids| {
         let _ = targets;
-        ids
     })
 }
 

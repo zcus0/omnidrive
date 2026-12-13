@@ -175,7 +175,7 @@ fn run(svc: &std::sync::Arc<Service>, args: &[String], json: bool) -> R {
                         "\r{} copied, {} ({}%)",
                         stats.files_copied,
                         omni_core::fmt::bytes(bytes),
-                        if total > 0 { bytes * 100 / total } else { 0 }
+                        (bytes * 100).checked_div(total).unwrap_or(0)
                     );
                 },
             )?;

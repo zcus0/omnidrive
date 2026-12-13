@@ -378,7 +378,7 @@ impl Service {
                 }
             }
         }
-        hits.sort_by(|a, b| b.modified.cmp(&a.modified));
+        hits.sort_by_key(|h| std::cmp::Reverse(h.modified));
         Ok(hits)
     }
 }

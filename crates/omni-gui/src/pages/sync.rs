@@ -21,13 +21,12 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 app.dialog = Dialog::CreateJob(Default::default());
             }
             let running = app.jobs.iter().any(|j| j.running);
-            if running {
-                if widgets::button(ui, pal, "Cancel all", Btn::Danger, Some(Icon::Stop)).clicked() {
+            if running
+                && widgets::button(ui, pal, "Cancel all", Btn::Danger, Some(Icon::Stop)).clicked() {
                     let n = app.svc.cancel_all();
                     app.banner = Some((format!("{n} job(s) cancelled"), Tone::Info));
                     app.load_jobs();
                 }
-            }
         });
     });
     ui.add_space(Space::MD);

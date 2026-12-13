@@ -849,7 +849,7 @@ mod tests {
             permissions: 0o120777,
             ..Default::default()
         };
-        assert!(a.is_symlink() == false);
+        assert!(!a.is_symlink());
         assert!(l.is_symlink());
     }
 

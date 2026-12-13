@@ -649,7 +649,7 @@ fn create_cluster(app: &mut App, ui: &mut Ui, pal: &Palette) {
             cancel = true;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_enabled_ui(st.backends.len() >= 1 && !st.name.trim().is_empty(), |ui| {
+            ui.add_enabled_ui(!st.backends.is_empty() && !st.name.trim().is_empty(), |ui| {
                 if widgets::button(ui, pal, "Create", Btn::Primary, Some(Icon::Check)).clicked() {
                     create = true;
                 }

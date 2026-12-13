@@ -566,13 +566,10 @@ fn percent_decode(s: &str) -> Result<String> {
         if b[i] == b'%' && i + 2 < b.len() {
             let hi = (b[i + 1] as char).to_digit(16);
             let lo = (b[i + 2] as char).to_digit(16);
-            match (hi, lo) {
-                (Some(h), Some(l)) => {
-                    out.push((h * 16 + l) as u8);
-                    i += 3;
-                    continue;
-                }
-                _ => {}
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
             }
         }
         out.push(b[i]);

@@ -14,10 +14,3 @@ pub use engine::{run, DryRun, PlannedAction};
 pub use job::{JobStore, SyncJob};
 pub use schedule::{Schedule, Scheduler};
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_compiles() {
-        assert!(true);
-    }
-}

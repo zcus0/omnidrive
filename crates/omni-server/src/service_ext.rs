@@ -218,7 +218,7 @@ impl Service {
 
     /// What a balance pass would move, without moving anything.
     pub fn pool_balance_plan(&self, pool: &str) -> Result<Vec<(String, u64)>> {
-        let plan = self.with_pool(pool, |p| omni_pool::balance::plan_fresh(p))??;
+        let plan = self.with_pool(pool, omni_pool::balance::plan_fresh)??;
         Ok(plan
             .moves
             .into_iter()

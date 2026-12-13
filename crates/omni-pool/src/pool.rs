@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 /// What a disk is for. Placement prefers the right role for each file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum DiskRole {
     /// Normal capacity; gets anything.
+    #[default]
     Normal,
     /// Fast disk for small, hot files. Preferred first for files under 1 GiB.
     Cache,
@@ -21,11 +23,6 @@ pub enum DiskRole {
     ReadOnly,
 }
 
-impl Default for DiskRole {
-    fn default() -> Self {
-        DiskRole::Normal
-    }
-}
 
 impl DiskRole {
     pub fn label(self) -> &'static str {

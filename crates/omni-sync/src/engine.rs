@@ -212,7 +212,7 @@ pub fn dry_run(
         }
         // And the mirror case: deleted at the destination.
         for path in job.state.dst.keys() {
-            if dst_files.contains_key(path) || src_files.contains_key(path) == false {
+            if dst_files.contains_key(path) || !src_files.contains_key(path) {
                 continue;
             }
             if !src_files.contains_key(path) && job.state.dst.contains_key(path) {

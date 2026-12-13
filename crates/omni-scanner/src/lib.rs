@@ -15,10 +15,3 @@ pub use smart::{parse_smart_json, SmartInfo};
 pub use surface::{SurfaceReport, SurfaceScan};
 pub use temperature::{TempHistory, TempState};
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_compiles() {
-        assert!(true);
-    }
-}

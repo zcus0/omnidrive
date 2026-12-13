@@ -188,7 +188,7 @@ impl MountManager {
                 session: Some(session),
             });
             self.save();
-            return Ok(id);
+            Ok(id)
         }
         #[cfg(not(unix))]
         {

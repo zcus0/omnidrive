@@ -13,10 +13,3 @@ pub use cluster::{Cluster, ClusterMember, ClusterVolume, Placement};
 pub use manifest::{FileMapping, Manifest};
 pub use recover::RecoveryReport;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_compiles() {
-        assert!(true);
-    }
-}

@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn raising_redundancy_triggers_replication() {
-        let (mut v, _) = volume(3, 1);
+        let (v, _) = volume(3, 1);
         v.put("a.txt", b"x", &Cancel::new()).unwrap();
         v.with_cluster(|c| c.redundancy = 2);
         let r = recover(&v, &Cancel::new()).unwrap();

@@ -15,10 +15,3 @@ pub use duplicate::{DuplicateGroup, Duplicates};
 pub use scan::{Analysis, Scanner};
 pub use sunburst::TreeNode;
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_compiles() {
-        assert!(true);
-    }
-}

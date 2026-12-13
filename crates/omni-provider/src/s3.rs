@@ -364,7 +364,7 @@ impl S3 {
                 let Some(key) = xml_values(block, "Key").into_iter().next() else {
                     continue;
                 };
-                if &key == &format!("{prefix}/") || key == prefix {
+                if key == format!("{prefix}/") || key == prefix {
                     continue;
                 }
                 // With a delimiter, an entry ending in `/` is a pseudo directory.

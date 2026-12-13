@@ -39,11 +39,7 @@ pub struct Totals {
 impl Totals {
     /// Average file size, for a "typical file" line.
     pub fn mean_size(&self) -> u64 {
-        if self.files == 0 {
-            0
-        } else {
-            self.bytes / self.files
-        }
+        self.bytes.checked_div(self.files).unwrap_or(0)
     }
 }
 

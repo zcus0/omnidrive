@@ -278,7 +278,6 @@ fn paint_icon(p: &egui::Painter, icon: Icon, rect: egui::Rect, color: Color32) {
             if icon == Icon::Error {
                 p.circle_stroke(c, s * 0.44, Stroke::new(w * 0.8, color));
             }
-            return;
         }
         Icon::Check => {
             line((0.16, 0.54), (0.42, 0.8));
@@ -534,11 +533,14 @@ fn paint_icon(p: &egui::Painter, icon: Icon, rect: egui::Rect, color: Color32) {
     }
 }
 
+/// Optional button row drawn at the top right of a card.
+type CardButton = Box<dyn FnOnce(&mut Ui)>;
+
 /// A filled surface grouping related content.
 pub struct Card {
     title: Option<String>,
     icon: Option<Icon>,
-    actions: Option<Box<dyn FnOnce(&mut Ui)>>,
+    actions: Option<CardButton>,
     pad: f32,
 }
 
@@ -596,6 +598,12 @@ impl Card {
                 }
                 body(ui);
             });
+    }
+}
+
+impl Default for Card {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

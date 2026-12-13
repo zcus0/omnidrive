@@ -490,17 +490,16 @@ impl Filesystem for FuseFs {
         let fh = u64::from(fh);
         {
             let mut handles = self.handles.lock();
-            let Some(h) = handles.get_mut(&fh) else {
+            let Some(handle) = handles.get_mut(&fh) else {
                 return reply.error(Errno::EBADF);
             };
-            h.dirty.push((offset, data.to_vec()));
-            h.written_total += data.len() as u64;
+            handle.dirty.push((offset, data.to_vec()));
+            handle.written_total += data.len() as u64;
             // Coalesce overlapping writes for the same offset so a stream of
             // small writes does not grow the buffer without bound.
-            if h.dirty.len() > 256 {
+            if handle.dirty.len() > 256 {
                 let (path, data) = {
-                    let h = h;
-                    let path = h.path.clone();
+                    let path = handle.path.clone();
                     let base = self
                         .vfs
                         .read(&path, 0, None)
@@ -512,7 +511,7 @@ impl Filesystem for FuseFs {
                             v
                         })
                         .unwrap_or_default();
-                    let data = h.assemble(base);
+                    let data = handle.assemble(base);
                     (path, data)
                 };
                 let mut c = std::io::Cursor::new(data.clone());

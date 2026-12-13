@@ -121,8 +121,8 @@ fn toolbar(app: &mut App, ui: &mut Ui, pal: &Palette, left: bool) {
                 let p = if left { &app.left } else { &app.right };
                 p.selected.len()
             };
-            if n > 0 {
-                if widgets::button(ui, pal, &format!("Delete ({n})"), Btn::Danger, Some(Icon::Trash))
+            if n > 0
+                && widgets::button(ui, pal, &format!("Delete ({n})"), Btn::Danger, Some(Icon::Trash))
                     .clicked()
                 {
                     let paths = {
@@ -137,7 +137,6 @@ fn toolbar(app: &mut App, ui: &mut Ui, pal: &Palette, left: bool) {
                     });
                     app.pending_delete = Some((left, paths));
                 }
-            }
             let other = if left { &app.right } else { &app.left };
             let can_transfer = !other.backend.is_empty();
             ui.add_enabled_ui(can_transfer, |ui| {
