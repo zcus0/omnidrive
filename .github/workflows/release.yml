@@ -103,9 +103,14 @@ jobs:
           path: ${{ env.ASSET }}
           if-no-files-found: error
 
-  # One job publishes them all, so the release is atomic.
+  # One job publishes them all.
+  #
+  # `always()` on purpose: GitHub has few Intel macOS runners and jobs can sit
+  # queued for a long time. Publishing whatever finished is better than a
+  # release that never appears, and the body names the targets that shipped.
   publish:
     needs: build
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,7 +121,13 @@ jobs:
           merge-multiple: true
 
       - name: List the assets we built
-        run: ls -lh dist
+        run: |
+          ls -lh dist
+          echo "--- targets present ---"
+          ls dist | sed 's/^/  /'
+          if [ -z "$(ls -A dist 2>/dev/null)" ]; then
+            echo "nothing was built"; exit 1
+          fi
 
       - name: Determine the tag
         id: tag
