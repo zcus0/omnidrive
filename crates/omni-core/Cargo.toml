@@ -16,11 +16,12 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 crossbeam-channel.workspace = true
 sha2.workspace = true
-md-5.workspace = true
-crc32fast.workspace = true
 dirs = "6"
-libc = "0.2"
 
 [features]
 # Exposes the test-only environment helper to other crates' tests.
 testenv = []
+
+# statvfs is a unix call; Windows uses a different free-space API.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
