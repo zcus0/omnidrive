@@ -248,7 +248,8 @@ impl SurfaceScan {
         Ok(self.report.clone())
     }
 
-    fn persist(&self) {
+    /// Save the resume point. Called after every chunk from `run`.
+    pub fn persist(&self) {
         let state = ScanState {
             device: self.device.clone(),
             offset: self.offset,
@@ -296,8 +297,10 @@ mod tests {
 
     #[test]
     fn a_clean_scan_finishes_and_reports_clean() {
+        let env = omni_core::testenv::TempData::new("scan-clean");
         let (dir, p) = tempfile_with("clean", CHUNK + 1000);
-        let mut s = SurfaceScan::new("/dev/fake", 0, None);
+        let device = format!("/dev/{}-clean", std::process::id());
+        let mut s = SurfaceScan::new(&device, 0, None);
         let r = s.run(&p, &Cancel::new(), &mut |_| {}).unwrap();
         assert!(r.finished);
         assert_eq!(r.bytes_scanned, (CHUNK + 1000) as u64);
@@ -306,44 +309,56 @@ mod tests {
         assert_eq!(r.verdict(), "clean");
         assert!((r.progress() - 1.0).abs() < 0.001);
         let _ = std::fs::remove_dir_all(dir);
+        drop(env);
     }
 
     #[test]
     fn cancellation_stops_and_marks_the_report() {
+        let env = omni_core::testenv::TempData::new("scan-cancel");
         let (dir, p) = tempfile_with("cancel", CHUNK * 4);
-        let mut s = SurfaceScan::new("/dev/fake", 0, None);
+        let device = format!("/dev/{}-cancel", std::process::id());
+        let mut s = SurfaceScan::new(&device, 0, None);
         let c = Cancel::new();
         c.cancel("stop");
         assert!(s.run(&p, &c, &mut |_| {}).is_err());
         assert_eq!(s.report.stopped.as_deref(), Some("cancelled"));
         assert!(!s.report.finished);
         let _ = std::fs::remove_dir_all(dir);
+        drop(env);
     }
 
     #[test]
     fn an_empty_file_scans_cleanly() {
+        let env = omni_core::testenv::TempData::new("scan-empty");
         let (dir, p) = tempfile_with("empty", 0);
-        let mut s = SurfaceScan::new("/dev/fake", 0, None);
+        let device = format!("/dev/{}-empty", std::process::id());
+        let mut s = SurfaceScan::new(&device, 0, None);
         let r = s.run(&p, &Cancel::new(), &mut |_| {}).unwrap();
         assert_eq!(r.bytes_scanned, 0);
         assert!(r.finished);
         let _ = std::fs::remove_dir_all(dir);
+        drop(env);
     }
 
     #[test]
     fn progress_is_reported_to_the_caller() {
+        let env = omni_core::testenv::TempData::new("scan-progress");
         let (dir, p) = tempfile_with("progress", CHUNK * 40);
-        let mut s = SurfaceScan::new("/dev/fake", 0, None);
+        let device = format!("/dev/{}-progress", std::process::id());
+        let mut s = SurfaceScan::new(&device, 0, None);
         let mut calls = 0;
         s.run(&p, &Cancel::new(), &mut |_| calls += 1).unwrap();
         assert!(calls > 0, "the UI needs progress to draw a bar");
         let _ = std::fs::remove_dir_all(dir);
+        drop(env);
     }
 
     #[test]
     fn a_missing_device_is_an_error_not_a_pass() {
-        let mut s = SurfaceScan::new("/dev/fake", 0, None);
+        let env = omni_core::testenv::TempData::new("scan-missing");
+        let mut s = SurfaceScan::new("/dev/does-not-exist", 0, None);
         let r = s.run(Path::new("/definitely/not/here"), &Cancel::new(), &mut |_| {});
+        drop(env);
         assert!(r.is_err());
     }
 
@@ -395,7 +410,14 @@ mod tests {
         s.report.total_bytes = 1000;
         s.persist();
 
-        let saved = ScanState::load("/dev/fake").expect("state should be on disk");
+        let saved = ScanState::load("/dev/fake").unwrap_or_else(|| {
+            panic!(
+                "state should be on disk; path={:?} dir={:?} exists={}",
+                ScanState::path_for("/dev/fake"),
+                env.dir,
+                ScanState::path_for("/dev/fake").exists()
+            )
+        });
         assert_eq!(saved.offset, 500);
         let resumed = SurfaceScan::new("/dev/fake", 0, Some(saved));
         assert_eq!(resumed.offset, 500);
