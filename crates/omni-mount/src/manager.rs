@@ -45,8 +45,6 @@ pub struct MountHandle {
     pub record: MountRecord,
     #[cfg(unix)]
     session: Option<fuser::BackgroundSession>,
-    #[cfg(not(unix))]
-    _private: (),
 }
 
 impl std::fmt::Debug for MountHandle {
@@ -157,6 +155,7 @@ impl MountManager {
         allow_other: bool,
     ) -> Result<String> {
         std::fs::create_dir_all(&record.mountpoint)?;
+        #[cfg(unix)]
         let id = record.id.clone();
 
         #[cfg(unix)]
@@ -192,10 +191,12 @@ impl MountManager {
         }
         #[cfg(not(unix))]
         {
-            let _ = (vfs, allow_other);
+            // Keeping the parameters named means the signature stays identical on
+            // every platform, which the service layer relies on.
+            let _ = (&record, vfs, allow_other, &self.handles);
             Err(omni_core::Error::unsupported(
                 std::env::consts::OS,
-                "mounting a filesystem with FUSE; install WinFsp and use the Windows build",
+                crate::winfsp::install_hint(),
             ))
         }
     }
