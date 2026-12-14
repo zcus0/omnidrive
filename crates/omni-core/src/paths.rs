@@ -162,7 +162,41 @@ pub fn space(path: &Path) -> (u64, u64) {
         let frs = block_size(&st);
         return (bytes(st.f_blocks) * frs, bytes(st.f_bavail) * frs);
     }
+    #[cfg(windows)]
+    return windows_space(path);
+    #[allow(unreachable_code)]
     (0, 0)
+}
+
+/// `GetDiskFreeSpaceExW`, the Windows equivalent of statvfs.
+///
+/// Without this every disk reports zero bytes free, and the pool refuses to
+/// place a single file — which is exactly what happened on Windows.
+#[cfg(windows)]
+fn windows_space(path: &Path) -> (u64, u64) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            dir: *const u16,
+            free_available: *mut u64,
+            total: *mut u64,
+            total_free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut avail, mut total, mut total_free) = (0u64, 0u64, 0u64);
+    // SAFETY: `wide` is NUL-terminated and outlives the call; the pointers are
+    // to locals we own.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut total_free)
+    };
+    if ok == 0 {
+        (0, 0)
+    } else {
+        // `avail` respects per-user quotas, which is what a caller wants.
+        (total, avail)
+    }
 }
 
 static BOOT: OnceLock<u64> = OnceLock::new();
@@ -210,9 +244,11 @@ mod tests {
 
     #[test]
     fn space_of_tmp_is_plausible() {
-        let (total, free) = space(Path::new("/tmp"));
-        if total > 0 {
-            assert!(free <= total);
-        }
+        let dir = std::env::temp_dir();
+        let (total, free) = space(&dir);
+        // Every platform OmniDrive runs on must be able to answer this: the pool
+        // refuses to place a file on a disk it thinks is full.
+        assert!(total > 0, "no total space reported for {dir:?}");
+        assert!(free <= total, "free {free} exceeds total {total}");
     }
 }
