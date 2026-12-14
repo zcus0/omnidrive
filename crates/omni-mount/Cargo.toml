@@ -15,7 +15,6 @@ serde_json.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 crossbeam-channel.workspace = true
-libc.workspace = true
 
 # fuser speaks the FUSE kernel protocol, which Windows does not have. The Windows
 # mount path goes through WinFsp instead, so this is unix-only.

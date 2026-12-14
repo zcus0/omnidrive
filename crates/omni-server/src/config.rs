@@ -75,7 +75,7 @@ pub fn save_credentials(id: &str, creds: &Credentials) -> Result<()> {
     }
     #[cfg(not(unix))]
     {
-        write_atomic(&path, &serde_json::to_vec_pretty(creds)?)?;
+        omni_core::store::write_atomic(&path, &serde_json::to_vec_pretty(creds)?)?;
         Ok(())
     }
 }
