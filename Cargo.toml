@@ -45,7 +45,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 crossbeam-channel = "0.5"
 rusqlite = { version = "0.32", features = ["bundled"] }
 rayon = "1"
-glob = "0.3"
 crc32fast = "1"
 hmac = "0.12"
 sha2 = "0.10"
@@ -55,13 +54,9 @@ base64 = "0.22"
 hex = "0.4"
 ureq = { version = "2", features = ["tls", "json"] }
 url = "2"
-aes-gcm = "0.10"
-argon2 = "0.5"
 rand = "0.8"
 libc = "0.2"
 fuser = "0.19"
-percent-encoding = "2"
-time = { version = "0.3", features = ["formatting", "parsing"] }
 
 [profile.release]
 lto = "fat"
