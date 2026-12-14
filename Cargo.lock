@@ -2185,7 +2185,6 @@ dependencies = [
  "eframe",
  "egui",
  "egui_extras",
- "fuser",
  "omni-core",
  "omni-server",
  "omni-sync",

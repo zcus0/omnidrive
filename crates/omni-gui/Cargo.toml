@@ -23,6 +23,3 @@ egui_extras = { version = "0.38", features = ["image"] }
 [[bin]]
 name = "omnidrive"
 path = "src/main.rs"
-
-[dependencies.fuser]
-workspace = true
