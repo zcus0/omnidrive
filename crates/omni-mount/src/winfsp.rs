@@ -34,9 +34,8 @@ pub fn version() -> Option<String> {
         if !path.exists() {
             return None;
         }
-        let md = std::fs::metadata(path).ok()?;
-        let _ = md;
-        return Some("installed".to_string());
+        std::fs::metadata(path).ok()?;
+        Some("installed".to_string())
     }
     #[cfg(not(windows))]
     {
