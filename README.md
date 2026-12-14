@@ -1,109 +1,309 @@
 # OmniDrive
 
-**One app for seven storage tools.** Drive pooling, cloud clustering, cloud
-mounting, a dual-pane manager, synchronisation, disk health and usage analysis —
-in a single native program, written in Rust.
+**Satu aplikasi untuk tujuh alat penyimpanan.** Gabung banyak disk jadi satu
+drive, gabung banyak akun cloud jadi satu volume, mount cloud sebagai drive
+biasa, kelola file dua panel, sinkronisasi terjadwal, pantau kesehatan disk, dan
+analisis pemakaian ruang — semuanya dalam satu program native Rust.
 
-No web view. No npm. No JavaScript. 8.4 MB, starts in 37 ms.
+Tanpa web view. Tanpa npm. Tanpa JavaScript. **8.5 MB, mulai dalam 23 ms.**
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│ OmniDrive 0.4.0                          Search   Commands   │
-├─────────────┬────────────────────────────────────────────────┤
-│ Dashboard   │  Pools — DrivePool lokal                       │
-│ Drives      │  ┌──────────────┬───────────────────────────┐  │
-│ ─────────   │  │ Media        │ CAPACITY  USED   FILES    │  │
-│ Pools       │  │  3 disks     │ 12 TB     4.1 TB 281k     │  │
-│ Cluster     │  │  x2 copies   │                           │  │
-│ Mounts      │  │  ▓▓▓▓▓▓▓░░░░░░░░░░░░░░░░░░░  34%          │  │
-│ ─────────   │  └──────────────┴───────────────────────────┘  │
-│ Explorer    │  Disk   Path        Used      Status          │
-│ Sync        │  disk1  /mnt/d1     ▓▓▓▓▓ 2.1/4 TB   healthy  │
-│ Analyzer    │  disk2  /mnt/d2     ▓▓▓░░ 1.4/4 TB   healthy  │
-│ ─────────   │  disk3  /mnt/d3     ▓▓░░░ 0.6/4 TB   healthy  │
-│ Health      │                                                │
-│ Settings    │  [Verify] [Repair] [Replicate] [Plan balance]  │
-└─────────────┴────────────────────────────────────────────────┘
-```
+[![CI](https://github.com/zcus0/omnidrive/actions/workflows/ci.yml/badge.svg)](https://github.com/zcus0/omnidrive/actions/workflows/ci.yml)
+![Rust](https://img.shields.io/badge/rust-1.82%2B-orange)
+![Tests](https://img.shields.io/badge/tests-416%20passing-brightgreen)
+![Warnings](https://img.shields.io/badge/warnings-0-brightgreen)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-## What it replaces
+---
 
-| The original | In OmniDrive |
+## Daftar isi
+
+- [Tangkapan layar](#tangkapan-layar)
+- [Fitur](#fitur)
+- [Backend yang didukung](#backend-yang-didukung)
+- [Pasang](#pasang)
+- [CLI](#cli)
+- [Arsitektur](#arsitektur)
+- [Keamanan data](#keamanan-data)
+- [Kredensial](#kredensial)
+
+---
+
+## Tangkapan layar
+
+### Dashboard
+Satu layar untuk kapasitas, aktivitas, dan hal yang perlu perhatian.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+### Drive pool — setara StableBit DrivePool
+Banyak disk jadi satu volume. Salinan x1/x2/x3, aturan penempatan, kuota per
+disk, verifikasi, perbaikan, penyeimbangan.
+
+![Drive pool](docs/screenshots/pools.png)
+
+### Cloud cluster — setara Air Cluster
+Tiga akun gratis 15 GB berperilaku seperti satu drive 45 GB. Salinan disebar ke
+akun **berbeda**.
+
+![Cloud cluster](docs/screenshots/cluster.png)
+
+### Explorer — setara Air Explorer
+Dua panel, backend apa pun di tiap sisi. Salin dan pindah dengan verifikasi.
+
+![Explorer](docs/screenshots/explorer.png)
+
+### Mounts — setara Air Live Drive
+Folder cloud jadi drive sungguhan lewat FUSE. Buka file di program apa pun,
+simpan, dan perubahan langsung ke cloud.
+
+![Mounts](docs/screenshots/mounts.png)
+
+### Analyzer — setara Air Cloud Analyzer
+Apa yang memakai ruang, dan apa yang duplikat. Hanya metadata — tidak ada file
+yang diunduh.
+
+![Analyzer](docs/screenshots/analyze.png)
+
+### Sync — sinkronisasi terjadwal
+Copy / mirror / dua arah / inkremental / backup, dengan cron, dry-run, dan
+riwayat.
+
+![Sync](docs/screenshots/sync.png)
+
+### Disk health — setara StableBit Scanner
+SMART untuk ATA dan NVMe, surface scan yang bisa dilanjutkan, suhu, dan vonis
+yang bilang "tidak diketahui" daripada "sehat".
+
+![Disk health](docs/screenshots/health.png)
+
+### Drives
+Semua backend yang sudah ditambahkan, sebagai kartu.
+
+![Drives](docs/screenshots/drives.png)
+
+### Settings
+Tema, transfer, cache, mount, analyzer, scanner, log.
+
+![Settings](docs/screenshots/settings.png)
+
+---
+
+## Fitur
+
+### 🗄️ Drive pool (StableBit DrivePool)
+
+Gabungkan beberapa disk atau folder jadi satu volume dengan redundansi.
+
+| Fitur | Keterangan |
 |---|---|
-| StableBit DrivePool | **Pools** — many disks as one volume, x1–x3 copies, rules, quota, self-healing |
-| StableBit CloudDrive | the same guarantees over cloud accounts |
-| StableBit Scanner | **Disk health** — SMART, resumable surface scans, evacuation |
-| Air Explorer | **Explorer** — two panes, any backend on each side |
-| Air Cluster | **Clusters** — many accounts as one volume, copies on different accounts |
-| Air Live Drive | **Mounts** — a cloud folder as a real drive via FUSE |
-| Air Cloud Analyzer | **Analyzer** — what is using the space, and what is duplicated |
+| **Duplikasi x1/x2/x3** | Tiap file disimpan di jumlah disk berbeda sesuai pilihan |
+| **Aturan penempatan** | Pola glob + rentang ukuran → disk tertentu, mis. `Movies/**/*.mkv` ke disk besar |
+| **Override per folder** | `photos/` wajib x3, sisanya x1 |
+| **Kuota per disk** | Batas persen **dan** byte; penempatan otomatis menghindari disk penuh |
+| **Peran disk** | Normal / Cache (file kecil) / Archive (cold) / Read-only |
+| **Verifikasi** | Cek keberadaan + ukuran tiap salinan; mode penuh juga hash |
+| **Perbaikan** | Buat ulang salinan yang hilang; hapus salinan korup |
+| **Penyeimbangan** | Rencana dry-run dulu, baru terapkan. Tidak pernah memindah file bersalin tunggal |
+| **Evakuasi** | Pindahkan file dari disk rusak ke disk sehat, verifikasi dulu baru hapus |
+| **Tahan disk dicabut** | Sisa pool tetap jalan; file yang hilang dilaporkan "offline" |
+| **Pemulihan manual** | Setiap member menyimpan `pool.json`, jadi pool bisa dibangun ulang dari disk fisik |
 
-## Install
+### ☁️ Cloud cluster (Air Cluster)
+
+| Fitur | Keterangan |
+|---|---|
+| **Satu volume banyak akun** | Beban disebar ke akun dengan ruang paling lega |
+| **Redundansi antar-akun** | Salinan x2/x3 selalu di akun **berbeda** |
+| **Prioritas & bobot** | Isi akun prioritas rendah dulu; akun bobot 2 diisi dua kali lebih banyak |
+| **Pemulihan** | Akun hilang → file dibangun ulang dari salinan lain |
+| **Enkripsi opsional** | AES-256-GCM per chunk, kunci Argon2id, **tidak pernah ditulis ke config** |
+| **Manifest** | Peta file → akun, dibangun ulang dengan memindai akun bila hilang |
+
+### 🔌 Mount (Air Live Drive)
+
+| Fitur | Keterangan |
+|---|---|
+| **FUSE sungguhan** | Terbukti jalan: baca, tulis, mkdir, hapus lewat kernel |
+| **Baca berjangkauan** | Seek di file 4 GB cuma satu request, bukan unduh semua |
+| **Cache chunk LRU** | 128 KiB per chunk, batas byte, ada statistik hit/miss |
+| **Tulis tertunda** | Buffer per handle, di-flush saat simpan/tutup (seperti editor harapkan) |
+| **Read-only** | Mount baca-saja benar-benar menolak tulis |
+| **WinFsp** | Dideteksi di Windows dengan instruksi tepat bila belum ada |
+
+### 🔍 Analyzer (Air Cloud Analyzer)
+
+| Fitur | Keterangan |
+|---|---|
+| **Scan metadata saja** | Tidak pernah mengunduh isi file |
+| **Per tipe** | Video / Audio / Gambar / Dokumen / Arsip / Kode / Lain |
+| **Per tahun** | Grafik batang dari mtime |
+| **Duplikat 3 tahap** | Ukuran → hash 64 KiB → hash penuh. Membaca <1% byte dibanding hash semua |
+| **Sunburst** | Digambar tangan dari arc yang sudah dihitung, plus treemap squarified |
+| **Pembersihan aman** | Stat ulang sebelum hapus; file yang berubah dilewati |
+| **Batas aman** | Batas ukuran file yang di-hash, batas jumlah file, bisa dibatalkan |
+
+### 🔄 Sync (Air Explorer)
+
+| Fitur | Keterangan |
+|---|---|
+| **Lima mode** | Copy, Mirror, Dua arah, Inkremental, Backup |
+| **Cron sungguhan** | Parser + penghitung waktu berikutnya; `*`, rentang, langkah, daftar |
+| **Dry-run** | Daftar aksi per file sebelum apa pun bergerak |
+| **Snapshot aman** | Dua arah tahu bedanya "file baru" dan "file dihapus" |
+| **Kebijakan konflik** | Terbaru menang / sumber menang / lewati / simpan keduanya / tanya |
+| **Watcher** | Deteksi perubahan lewat diff metadata, portabel ke backend cloud |
+
+### 🩺 Disk health (StableBit Scanner)
+
+| Fitur | Keterangan |
+|---|---|
+| **SMART ATA & NVMe** | Parser untuk dua bentuk JSON yang berbeda |
+| **Surface scan** | Baca tiap blok, tandai yang lambat/gagal, **bisa dilanjutkan** |
+| **Suhu** | Riwayat bergulir, ambang per jenis disk, bisa menjeda scan saat panas |
+| **Vonis** | Sehat / Pantau / Rusak / **Tidak diketahui** — tidak pernah berpura-pura sehat |
+| **Rekomendasi** | Kalimat yang bisa ditindaklanjuti, bukan angka mentah |
+
+### 🧭 Lain-lain
+
+- **Command palette** (`Ctrl/Cmd+K`) — lompat ke halaman mana pun
+- **Pencarian global** — SQLite, 50 ribu baris di bawah 1 detik
+- **Event bus** — progres pekerja muncul langsung di UI
+- **Tema gelap/terang**, aksen warna, skala UI
+- **Tema konsisten** — satu design system, ikon digambar sebagai garis (tanpa aset)
+- **CLI setara GUI** — semua yang bisa dilakukan aplikasi bisa diskrip
+
+---
+
+## Backend yang didukung
+
+Nyata, tidak dibungkus biner orang lain:
+
+| Backend | Status | Catatan |
+|---|---|---|
+| **Folder lokal** | ✅ nyata | tulis atomik, baca berjangkauan, penjaga path-escape |
+| **WebDAV / Nextcloud / Synology** | ✅ nyata | parser XML sendiri, basic + bearer |
+| **S3 & kompatibel** (Wasabi, B2, R2, MinIO, Spaces) | ✅ nyata | SigV4 dari nol, **cocok dengan test vector AWS**, multipart |
+| **SFTP** | ✅ layer protokol | v3 lengkap + teruji; butuh transport SSH untuk konek |
+| **FTP / FTPS** | ✅ nyata | EPSV/PASV, listing MLSD & UNIX, resume |
+| **SMB** | ⛔ menolak | menyebutkan perintah mount yang tepat, bukan setengah jadi |
+
+Tidak ada `rclone` di mana pun. Backend cloud bicara HTTP langsung.
+
+Detail & cara menambah: [docs/BACKENDS.md](docs/BACKENDS.md)
+
+---
+
+## Pasang
 
 ```sh
+git clone https://github.com/zcus0/omnidrive
+cd omnidrive
 cargo build --release --workspace
-./target/release/omnidrive        # the desktop app
-./target/release/omni --help      # the CLI
+
+./target/release/omnidrive          # aplikasi desktop
+./target/release/omni --help        # CLI
 ```
 
-Linux needs `libfuse3-dev` to mount. Mounting on Windows needs
-[WinFsp](https://winfsp.dev/rel/); everything else works without it. Disk health
-needs `smartmontools`.
+**Kebutuhan sistem**
 
-## Use
+| | |
+|---|---|
+| Linux | `libfuse3-dev` untuk mount, `smartmontools` untuk SMART |
+| Windows | [WinFsp](https://winfsp.dev/rel/) untuk mount (fitur lain jalan tanpa itu) |
+| macOS | [macFUSE](https://macfuse.github.io) untuk mount |
+| Semua | Rust 1.82+ |
 
-Everything the app does, the CLI does:
+---
+
+## CLI
+
+Semua yang aplikasi bisa, terminal juga bisa:
 
 ```sh
-omni backends                                   # what is connected
-omni ls gdrive photos/2024                      # browse
-omni cp gdrive:photos onedrive:backup/photos    # copy, verified
-omni search "*.mkv"                             # find across every backend
-omni analyze onedrive --json | jq .by_category  # what is using the space
-omni pool plan media                            # what balance would move
-omni mount gdrive:movies ~/mnt/movies --ro      # a cloud folder as a drive
-omni watch                                      # live dashboard
+omni backends                                   # apa yang terhubung
+omni dashboard                                  # satu layar total & peringatan
+omni watch                                      # dashboard live tiap 2 detik
+
+omni ls gdrive photos/2024                      # jelajah
+omni search "*.mkv"                             # cari di semua backend
+omni cp gdrive:photos onedrive:backup/photos    # salin, terverifikasi
+omni mv gdrive:old.mkv new.mkv                  # pindah nama
+
+omni pools                                      # daftar pool
+omni pool verify media                          # cek integritas
+omni pool repair media                          # perbaiki salinan
+omni pool plan media                            # apa yang akan dipindah
+omni pool balance media                         # seimbangkan
+
+omni clusters                                   # daftar cluster
+omni cluster rebalance photos                   # replikasi ulang
+
+omni mount gdrive:movies ~/mnt/movies --ro      # cloud jadi drive
+omni umount <id>
+
+omni analyze onedrive --json | jq .by_category  # pemakaian ruang
+omni health                                     # kesehatan disk
+omni jobs                                       # pekerjaan sync
+omni new-job backup gdrive:photos nas:photos mirror
+omni run <id> --dry-run                         # rencana dulu
 ```
 
-## Backends
+Semua perintah baca punya `--json` untuk skrip.
 
-Real, not wrapped around someone else's binary:
+---
 
-- **Local folder** — atomic writes, ranged reads
-- **WebDAV / Nextcloud / Synology** — own XML parser, basic and bearer auth
-- **S3 and compatible** — SigV4 from scratch, verified against the AWS test vectors
-- **SFTP** — the full v3 packet layer
-- **FTP / FTPS** — EPSV/PASV, MLSD and UNIX listings, resume
-- **SMB** — refused with the exact command to mount it, rather than half-implemented
+## Arsitektur
 
-See [docs/BACKENDS.md](docs/BACKENDS.md). Adding one is a module plus one line
-in `factories()`; the wizard, CLI and explorer pick it up automatically.
+```
+omni-gui (eframe/egui)      omni-cli (omni)
+        \                       /
+          omni-server  ── service layer, DTO, config, registry
+         /    |     |    \    \
+   omni-pool  |  omni-   omni-  omni-analyzer  omni-sync  omni-scanner  omni-index
+              |  cluster mount
+              |     |      |
+        omni-provider (local, webdav, s3, sftp, ftp, smb)
+                     |
+                  omni-vfs  ── trait Vfs, mesin transfer
+                     |
+                  omni-core ── error, path, store atomik, hash, event
+```
 
-## How it is built
+Satu kontrak: folder lokal, bucket S3, **pool disk**, dan **cluster akun**
+semuanya mengimplementasikan `omni_vfs::Vfs`. Jadi Explorer, layer mount, dan
+analyzer tidak pernah mengkhususkan satu backend pun.
 
-Twelve crates. `omni-vfs` is one trait that a local folder, an S3 bucket, a pool
-of disks and a cluster of accounts all implement — so nothing above it
-special-cases a backend. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Detail lengkap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
-421 tests. `cargo test --workspace`.
+---
 
-## Data safety
+## Keamanan data
 
-Every operation that moves a user's file follows one order: **write the new copy,
-verify it, then remove the old one.** The pool spools multi-copy writes so a
-stream is never consumed twice. Two-way sync decides deletions from a saved
-snapshot, so it cannot mistake a new file for a deleted one. Cluster health
-counts copies that actually read, not copies the manifest remembers.
+Setiap operasi yang memindahkan file pengguna mengikuti satu urutan:
+**tulis salinan baru → verifikasi → baru hapus yang lama.**
 
-When something cannot be done it says so: mounting without FUSE, SMART on a
-machine without `smartmontools`, SMB without a kernel client.
+Tiga bug kelas kehilangan data ditemukan lewat pengujian, bukan membaca kode:
 
-## Credentials
+1. **Tulis pool multi-salinan** membaca stream sekali, jadi salinan kedua dan
+   seterusnya akan **kosong**. Sekarang di-spool dulu.
+2. **Sync dua arah** membiarkan lintasan maju menghapus file yang hanya ada di
+   tujuan, sepersekian detik sebelum menyalinnya balik.
+3. **Pemulihan cluster** memercayai manifest, melaporkan file "sehat" padahal
+   tinggal satu salinan.
 
-Tokens are stored in `<data>/tokens/<id>.json` with `0600` permissions, outside
-the repository. Config files hold only non-secret options. Nothing secret is
-ever committed.
+Ketika sesuatu tidak bisa dilakukan, aplikasi mengatakannya: mount tanpa FUSE,
+SMART tanpa `smartmontools`, SMB tanpa kernel client.
 
-## Licence
+---
 
-MIT — see [LICENSE.md](LICENSE.md).
+## Kredensial
+
+Token disimpan di `<data>/tokens/<id>.json` dengan permission `0600`, **di luar
+repo**. File config hanya berisi opsi non-rahasia. Tidak ada yang rahasia
+pernah di-commit.
+
+---
+
+## Lisensi
+
+MIT — lihat [LICENSE.md](LICENSE.md).

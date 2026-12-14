@@ -17,3 +17,6 @@ omni-vfs.workspace = true
 omni-server.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+omni-core = { workspace = true, features = ["testenv"] }
