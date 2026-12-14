@@ -195,6 +195,36 @@ Detail & cara menambah: [docs/BACKENDS.md](docs/BACKENDS.md)
 
 ## Pasang
 
+### Unduh binary siap pakai
+
+Ambil dari **[Releases](https://github.com/zcus0/omnidrive/releases/latest)** —
+tanpa installer, tanpa runtime tambahan:
+
+| Platform | Berkas | Isi |
+|---|---|---|
+| Linux x86_64 | `omnidrive-linux-x86_64.tar.gz` | `omnidrive` + `omni` |
+| Linux aarch64 | `omnidrive-linux-aarch64.tar.gz` | `omnidrive` + `omni` |
+| Windows x86_64 | `omnidrive-windows-x86_64.zip` | `omnidrive.exe` + `omni.exe` |
+| macOS Apple Silicon | `omnidrive-macos-aarch64.tar.gz` | `omnidrive` + `omni` |
+
+```sh
+# Linux
+tar -xzf omnidrive-linux-x86_64.tar.gz
+sudo apt install libfuse3-3 libxkbcommon0 libgl1   # untuk mount + jendela
+chmod +x omnidrive omni && ./omnidrive
+
+# macOS (binary belum ditandatangani)
+xattr -d com.apple.quarantine omnidrive omni
+```
+
+Windows: unduh, ekstrak, jalankan `omnidrive.exe`. Untuk fitur mount, pasang
+[WinFsp](https://winfsp.dev/rel/) dulu; fitur lain jalan tanpanya.
+
+> macOS Intel: runner GitHub untuk Intel antre puluhan menit, jadi belum ada di
+> Releases. Build dari sumber, hasilnya sama.
+
+### Build dari sumber
+
 ```sh
 git clone https://github.com/zcus0/omnidrive
 cd omnidrive
