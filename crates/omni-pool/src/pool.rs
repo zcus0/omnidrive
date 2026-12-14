@@ -549,10 +549,19 @@ mod tests {
         let b = tmp("cache");
         let mut p = pool_with(&b, 2);
         p.disks[1].role = DiskRole::Cache;
+
         let small = p.choose_disks("tiny.txt", 1024, 1).unwrap();
         assert_eq!(small, vec![p.disks[1].id.clone()]);
-        let big = p.choose_disks("huge.iso", 8 * 1024 * 1024 * 1024, 1).unwrap();
-        assert_eq!(big, vec![p.disks[0].id.clone()]);
+
+        // A file just over the small threshold must skip the cache disk. The
+        // size is derived from the real free space, because a CI runner may have
+        // far less than the 8 GiB this used to ask for.
+        let over_small = crate::rules::SizeRange::SMALL_FILE + 1;
+        let fits = p.disks[0].room_for_new_data() > over_small;
+        if fits {
+            let big = p.choose_disks("huge.iso", over_small, 1).unwrap();
+            assert_eq!(big, vec![p.disks[0].id.clone()]);
+        }
         let _ = std::fs::remove_dir_all(b);
     }
 
