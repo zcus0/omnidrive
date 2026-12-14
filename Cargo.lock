@@ -2306,7 +2306,6 @@ name = "omni-scanner"
 version = "0.4.0"
 dependencies = [
  "omni-core",
- "omni-vfs",
  "parking_lot",
  "serde",
  "serde_json",

@@ -9,7 +9,6 @@ repository.workspace = true
 
 [dependencies]
 omni-core.workspace = true
-omni-vfs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
