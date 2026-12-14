@@ -39,13 +39,12 @@ jobs:
             os: windows-latest
             target: x86_64-pc-windows-msvc
             archive: zip
+          # Apple Silicon only. GitHub's Intel macOS runners queue for tens of
+          # minutes, which blocks the whole release. Intel Mac owners can build
+          # from source: cargo build --release --workspace
           - name: macos-aarch64
             os: macos-latest
             target: aarch64-apple-darwin
-            archive: tar.gz
-          - name: macos-x86_64
-            os: macos-13
-            target: x86_64-apple-darwin
             archive: tar.gz
 
     steps:
