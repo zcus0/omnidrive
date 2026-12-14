@@ -80,6 +80,8 @@ pub fn availability() -> Availability {
     }
 }
 
+/// Find an executable on PATH. Only the Linux probe needs this.
+#[cfg(target_os = "linux")]
 fn which(bin: &str) -> Option<std::path::PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
