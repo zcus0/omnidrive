@@ -1,0 +1,164 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Lets you produce a build on demand from the Actions tab.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to tag the build, e.g. v0.4.0"
+        required: true
+        default: v0.4.0
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Build every platform first, so a failure on one does not publish a
+  # half-finished release.
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+          - name: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - name: macos-x86_64
+            os: macos-13
+            target: x86_64-apple-darwin
+            archive: tar.gz
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      # egui needs X11/Wayland headers, the mount layer needs libfuse.
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libfuse3-dev pkg-config \
+            libxkbcommon-dev libwayland-dev libx11-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+
+      - name: Build
+        run: cargo build --release --workspace --target ${{ matrix.target }}
+
+      - name: Package (unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -eu
+          NAME="omnidrive-${{ matrix.name }}"
+          DIR="dist/$NAME"
+          mkdir -p "$DIR"
+          cp "target/${{ matrix.target }}/release/omnidrive" "$DIR/"
+          cp "target/${{ matrix.target }}/release/omni" "$DIR/"
+          cp README.md LICENSE.md "$DIR/"
+          tar -czf "dist/$NAME.tar.gz" -C dist "$NAME"
+          echo "ASSET=dist/$NAME.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Package (windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $name = "omnidrive-${{ matrix.name }}"
+          $dir = "dist/$name"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/omnidrive.exe" $dir
+          Copy-Item "target/${{ matrix.target }}/release/omni.exe" $dir
+          Copy-Item README.md, LICENSE.md $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
+          "ASSET=dist/$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omnidrive-${{ matrix.name }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  # One job publishes them all, so the release is atomic.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List the assets we built
+        run: ls -lh dist
+
+      - name: Determine the tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: OmniDrive ${{ steps.tag.outputs.tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: dist/*
+          body: |
+            Native Rust builds. No installer, no runtime to install — both files
+            are static binaries.
+
+            | File | What it is |
+            |---|---|
+            | `omnidrive` | The desktop app |
+            | `omni` | The command line interface |
+
+            **Linux** needs `libfuse3` for mounting and `libxkbcommon` + Mesa
+            for the window:
+            ```sh
+            sudo apt install libfuse3-3 libxkbcommon0 libgl1 mailcap
+            chmod +x omnidrive omni
+            ./omnidrive
+            ```
+
+            **Windows** needs [WinFsp](https://winfsp.dev/rel/) for mounting.
+            Everything else works without it. The binaries are self-contained.
+
+            **macOS** needs [macFUSE](https://macfuse.github.io) for mounting.
+            On first run, allow the unsigned binary:
+            ```sh
+            xattr -d com.apple.quarantine omnidrive omni
+            ```
+
+            Optional, for disk health: install `smartmontools`

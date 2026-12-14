@@ -2175,8 +2175,6 @@ name = "omni-cli"
 version = "0.4.0"
 dependencies = [
  "omni-core",
- "omni-index",
- "omni-pool",
  "omni-server",
  "omni-vfs",
  "serde",

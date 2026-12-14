@@ -8,7 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-fuser = "0.19"
+# `macos-no-mount` lets the crate build on a machine without macFUSE; mounting
+# then reports itself unavailable at runtime instead of failing the build.
+fuser = { version = "0.19", features = ["macos-no-mount"] }
 omni-core.workspace = true
 omni-vfs.workspace = true
 serde.workspace = true
