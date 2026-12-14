@@ -109,42 +109,45 @@ pub fn free_space(path: &Path) -> u64 {
 }
 
 #[cfg(unix)]
-fn statvfs_free(path: &Path) -> Option<u64> {
+fn statvfs_of(path: &Path) -> Option<libc::statvfs> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let c = CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: statvfs only reads the path we just built and fills our struct.
+    // SAFETY: `statvfs` only reads the NUL-terminated path we just built and
+    // writes into the struct we own.
     unsafe {
-        let mut st: libc_statvfs = std::mem::zeroed();
-        if statvfs(c.as_ptr(), &mut st) != 0 {
+        let mut st: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(c.as_ptr(), &mut st) != 0 {
             return None;
         }
-        Some(st.f_bavail as u64 * st.f_frsize as u64)
+        Some(st)
     }
 }
 
-/// Declared by hand so `omni-core` needs no `libc` on the dependency surface of
-/// consumers; the layout matches glibc/musl on 64-bit Linux and macOS.
+/// Byte count from a statvfs field. The width differs per platform (u32 on
+/// macOS, u64 on 64-bit Linux), so this is the one place that converts.
 #[cfg(unix)]
-#[repr(C)]
-struct libc_statvfs {
-    f_bsize: u64,
-    f_frsize: u64,
-    f_blocks: u64,
-    f_bfree: u64,
-    f_bavail: u64,
-    f_files: u64,
-    f_ffree: u64,
-    f_favail: u64,
-    f_fsid: u64,
-    f_flag: u64,
-    f_namemax: u64,
-    f_spare: [i32; 6],
+fn bytes<T: Into<u64>>(v: T) -> u64 {
+    v.into()
 }
 
 #[cfg(unix)]
-extern "C" {
-    fn statvfs(path: *const std::os::raw::c_char, buf: *mut libc_statvfs) -> std::os::raw::c_int;
+fn statvfs_free(path: &Path) -> Option<u64> {
+    let st = statvfs_of(path)?;
+    let frs = block_size(&st);
+    Some(bytes(st.f_bavail) * frs)
+}
+
+/// Fragment size, falling back to the block size when a filesystem leaves
+/// `f_frsize` at zero.
+#[cfg(unix)]
+fn block_size(st: &libc::statvfs) -> u64 {
+    let frs = bytes(st.f_frsize);
+    if frs > 0 {
+        frs
+    } else {
+        bytes(st.f_bsize)
+    }
 }
 
 #[cfg(not(unix))]
@@ -155,19 +158,9 @@ fn statvfs_free(_path: &Path) -> Option<u64> {
 /// Total + free space of the volume holding `path`.
 pub fn space(path: &Path) -> (u64, u64) {
     #[cfg(unix)]
-    {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
-        if let Ok(c) = CString::new(path.as_os_str().as_bytes()) {
-            // SAFETY: same contract as `statvfs_free`.
-            unsafe {
-                let mut st: libc_statvfs = std::mem::zeroed();
-                if statvfs(c.as_ptr(), &mut st) == 0 {
-                    let frs = if st.f_frsize > 0 { st.f_frsize } else { st.f_bsize };
-                    return (st.f_blocks * frs, st.f_bavail * frs);
-                }
-            }
-        }
+    if let Some(st) = statvfs_of(path) {
+        let frs = block_size(&st);
+        return (bytes(st.f_blocks) * frs, bytes(st.f_bavail) * frs);
     }
     (0, 0)
 }

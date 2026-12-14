@@ -8,9 +8,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-# `macos-no-mount` lets the crate build on a machine without macFUSE; mounting
-# then reports itself unavailable at runtime instead of failing the build.
-fuser = { version = "0.19", features = ["macos-no-mount"] }
 omni-core.workspace = true
 omni-vfs.workspace = true
 serde.workspace = true
@@ -19,6 +16,13 @@ parking_lot.workspace = true
 tracing.workspace = true
 crossbeam-channel.workspace = true
 libc.workspace = true
+
+# fuser speaks the FUSE kernel protocol, which Windows does not have. The Windows
+# mount path goes through WinFsp instead, so this is unix-only.
+[target.'cfg(unix)'.dependencies]
+# `macos-no-mount` lets it build on a Mac without macFUSE; mounting then reports
+# itself unavailable at runtime instead of breaking the build.
+fuser = { version = "0.19", features = ["macos-no-mount"] }
 
 [dev-dependencies]
 tempfile = "3"
