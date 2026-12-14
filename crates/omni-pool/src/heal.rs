@@ -354,6 +354,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(b);
     }
 
+    /// A repair must land on exactly the target copy count, never above it.
+    ///
+    /// This caught a real bug: replication used the general placement path, which
+    /// re-creates the full copy count for a file it thinks is new, so a x2 pool
+    /// could end up with three copies. Whether it did depended on which disk the
+    /// placement algorithm happened to prefer that run.
+    #[test]
+    fn repair_never_exceeds_the_target_copy_count() {
+        let b = tmp("repair-exact");
+        let mut p = make_pool(&b, 3);
+        p.duplication = 2;
+        plant(&p, 0, "a.txt", b"data");
+        plant(&p, 1, "a.txt", b"data");
+        p.index = Some(FileIndex::scan(&p).unwrap());
+        std::fs::write(p.file_path(&p.disks[1], "a.txt"), b"da").unwrap();
+
+        let _ = repair(&mut p, &Cancel::new()).unwrap();
+        let idx = FileIndex::scan(&p).unwrap();
+        let copies = idx.get("a.txt").unwrap().copies.len();
+        assert_eq!(copies, 2, "target is x2, got {copies} copies");
+    }
+
     #[test]
     fn refresh_index_counts_files() {
         let b = tmp("refresh");

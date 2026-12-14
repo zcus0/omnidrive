@@ -100,7 +100,10 @@ pub fn replicate(pool: &mut Pool, cancel: &Cancel) -> Result<Outcome> {
             let Some(td) = pool.disk(target).cloned() else {
                 continue;
             };
-            match crate::volume::write_bytes(pool, &item.path, &data) {
+            // Write only to the disk that is missing a copy. Using the general
+            // placement path here would re-create the full copy count and can
+            // leave the pool with more copies than it asked for.
+            match crate::volume::write_to_disks(pool, &item.path, &data, std::slice::from_ref(target)) {
                 Ok(ids) if ids.contains(target) => {
                     made += 1;
                     out.copies_made += 1;
@@ -108,9 +111,11 @@ pub fn replicate(pool: &mut Pool, cancel: &Cancel) -> Result<Outcome> {
                     let _ = td;
                 }
                 Ok(_) => {
-                    // Placement chose different disks; the index still improved.
-                    made += 1;
-                    out.copies_made += 1;
+                    out.files_failed += 1;
+                    out.problems.push(format!(
+                        "{}: asked for a copy on {target}, got none",
+                        item.path
+                    ));
                 }
                 Err(e) => {
                     out.files_failed += 1;

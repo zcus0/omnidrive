@@ -56,6 +56,50 @@ pub fn write_bytes(pool: &mut Pool, rel: &str, data: &[u8]) -> Result<Vec<String
     Ok(targets)
 }
 
+/// Write `data` to exactly the given member disks.
+///
+/// This is what `replicate` needs: it has already decided which disks are
+/// missing a copy, and it must not make any others. `write_bytes` picks its own
+/// targets as though the file were new, which can leave the pool with more
+/// copies than the target — wasting space and confusing the index.
+pub fn write_to_disks(
+    pool: &mut Pool,
+    rel: &str,
+    data: &[u8],
+    disks: &[String],
+) -> Result<Vec<String>> {
+    let rel = omni_core::hash::normalize_path(rel)?;
+    if rel.is_empty() {
+        return Err(Error::Invalid("cannot write to the pool root".into()));
+    }
+    let mut written = Vec::new();
+    for id in disks {
+        let Some(disk) = pool.disk(id).cloned() else {
+            return Err(Error::NotFound(format!("disk {id}")));
+        };
+        if !disk.usable() {
+            return Err(Error::Invalid(format!(
+                "disk {id} cannot accept a copy ({})",
+                if !disk.is_online() { "offline" } else { "damaged or read-only" }
+            )));
+        }
+        match write_one(&pool.id, &disk, &rel, data) {
+            Ok(md) => written.push((id.clone(), md)),
+            Err(e) => {
+                rollback(pool, &rel, &written);
+                return Err(Error::Other(format!(
+                    "could not write '{rel}' to disk {id}: {e}"
+                )));
+            }
+        }
+    }
+    let idx = pool.index.get_or_insert_with(FileIndex::new);
+    for (id, md) in &written {
+        idx.add_copy(&rel, id, md.0, md.1);
+    }
+    Ok(written.into_iter().map(|(id, _)| id).collect())
+}
+
 /// Write `src` (a file on disk) into the pool, streaming so a 40 GB file works.
 pub fn write_stream(
     pool: &mut Pool,
