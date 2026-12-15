@@ -129,16 +129,26 @@ jobs:
           set -eu
           VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
           VERSION="${VERSION#v}"
-          # NSIS ships with the runner's Git for Windows; install if absent.
+          # GITHUB_PATH only affects later steps, so resolve the binary here.
           if ! command -v makensis >/dev/null 2>&1; then
             choco install nsis -y --no-progress
-            echo "/c/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
           fi
+          MAKESENSIS="$(command -v makensis || true)"
+          if [ -z "$MAKESENSIS" ]; then
+            for c in "/c/Program Files (x86)/NSIS/makensis.exe" \
+                     "/c/Program Files/NSIS/makensis.exe"; do
+              [ -x "$c" ] && MAKESENSIS="$c" && break
+            done
+          fi
+          if [ -z "$MAKESENSIS" ]; then
+            echo "makensis not found after installing NSIS"; exit 1
+          fi
+          echo "using $MAKESENSIS"
           mkdir -p installer/windows/payload
           cp "target/${{ matrix.target }}/release/omnidrive.exe" installer/windows/payload/
           cp "target/${{ matrix.target }}/release/omni.exe" installer/windows/payload/
           cp README.md LICENSE.md installer/windows/payload/
-          makensis -DVERSION="$VERSION" installer/windows/omnidrive.nsi
+          "$MAKESENSIS" -DVERSION="$VERSION" installer/windows/omnidrive.nsi
           mv "OmniDrive-Setup-$VERSION.exe" "dist/omnidrive-windows-setup-$VERSION.exe"
 
       # The archive plus whatever installer this platform produced.
