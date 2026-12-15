@@ -416,6 +416,8 @@ mod tests {
 
     #[test]
     fn asset_picking_prefers_tar_gz_over_zip() {
+        // The score is platform-independent: .tar.gz always wins when both are
+        // offered, and every target we build has one.
         let os = if cfg!(target_os = "macos") {
             "macos"
         } else if cfg!(windows) {
@@ -436,7 +438,7 @@ mod tests {
                 url: "t".into(),
             },
         ];
-        assert_eq!(pick_asset(&assets).unwrap().name.ends_with(".tar.gz"), !cfg!(windows));
+        assert!(pick_asset(&assets).unwrap().name.ends_with(".tar.gz"));
     }
 
     #[test]

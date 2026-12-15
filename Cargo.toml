@@ -51,7 +51,6 @@ sha2 = "0.10"
 base64 = "0.22"
 ureq = { version = "2", features = ["tls", "json"] }
 url = "2"
-fuser = "0.19"
 
 [profile.release]
 lto = "fat"
