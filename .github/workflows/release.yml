@@ -149,7 +149,13 @@ jobs:
           cp "target/${{ matrix.target }}/release/omni.exe" installer/windows/payload/
           cp README.md LICENSE.md installer/windows/payload/
           "$MAKESENSIS" -DVERSION="$VERSION" installer/windows/omnidrive.nsi
-          mv "OmniDrive-Setup-$VERSION.exe" "dist/omnidrive-windows-setup-$VERSION.exe"
+          echo "--- produced ---"
+          ls -la ./*.exe 2>/dev/null || echo "no exe in cwd"
+          SETUP="$(ls -1 ./*Setup*.exe 2>/dev/null | head -1)"
+          if [ -z "$SETUP" ]; then
+            echo "NSIS produced no installer"; exit 1
+          fi
+          mv "$SETUP" "dist/omnidrive-windows-setup-$VERSION.exe"
 
       # The archive plus whatever installer this platform produced.
       - uses: actions/upload-artifact@v4
