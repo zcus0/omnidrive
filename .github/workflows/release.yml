@@ -178,6 +178,7 @@ jobs:
             ${{ env.ASSET }}
             dist/*.deb
             dist/*.dmg
+            dist/*.exe
           if-no-files-found: error
 
   # One job publishes them all.
