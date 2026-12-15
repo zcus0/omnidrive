@@ -195,33 +195,39 @@ Detail & cara menambah: [docs/BACKENDS.md](docs/BACKENDS.md)
 
 ## Pasang
 
-### Unduh binary siap pakai
+### Unduh dan pasang
 
-Ambil dari **[Releases](https://github.com/zcus0/omnidrive/releases/latest)** —
-tanpa installer, tanpa runtime tambahan:
+Ambil dari **[Releases](https://github.com/zcus0/omnidrive/releases/latest)**:
 
-| Platform | Berkas | Isi |
+| Platform | Berkas | Cara pasang |
 |---|---|---|
-| Linux x86_64 | `omnidrive-linux-x86_64.tar.gz` | `omnidrive` + `omni` |
-| Linux aarch64 | `omnidrive-linux-aarch64.tar.gz` | `omnidrive` + `omni` |
-| Windows x86_64 | `omnidrive-windows-x86_64.zip` | `omnidrive.exe` + `omni.exe` |
-| macOS Apple Silicon | `omnidrive-macos-aarch64.tar.gz` | `omnidrive` + `omni` |
+| **Windows** | `omnidrive-windows-setup-0.5.0.exe` | Jalankan — ada shortcut, entri Add/Remove, pilihan mulai otomatis |
+| **Linux (Debian/Ubuntu)** | `omnidrive_0.5.0_amd64.deb` | `sudo dpkg -i omnidrive_0.5.0_amd64.deb` |
+| **macOS Apple Silicon** | `OmniDrive-0.5.0-macos.dmg` | Buka, seret ke Applications |
+| Semua platform | `omnidrive-<os>-<arch>.tar.gz` / `.zip` | Ekstrak, jalankan `omnidrive` |
+
+Installer Windows menyertakan `omnidrive.exe` + `omni.exe`, shortcut menu mulai
+dan desktop, entri Add/Remove Programs, dan uninstaller yang **bertanya dulu**
+sebelum menghapus data Anda. Paket `.deb` memasang wrapper di `/usr/bin` dan
+entry desktop; `fuse3` dan `smartmontools` direkomendasikan tapi tidak wajib.
+
+> Setelah install, cek dependency: `omni deps` (atau lihat Settings → System
+> requirements). Aplikasi tidak pernah memasang software sendiri — ia
+> menampilkan perintahnya dan Anda yang menjalankan.
+
+### Update otomatis
+
+Tidak perlu unduh manual lagi:
 
 ```sh
-# Linux
-tar -xzf omnidrive-linux-x86_64.tar.gz
-sudo apt install libfuse3-3 libxkbcommon0 libgl1   # untuk mount + jendela
-chmod +x omnidrive omni && ./omnidrive
-
-# macOS (binary belum ditandatangani)
-xattr -d com.apple.quarantine omnidrive omni
+omni update --check   # lihat apakah ada versi baru
+omni update           # unduh, ganti binary, selesai
 ```
 
-Windows: unduh, ekstrak, jalankan `omnidrive.exe`. Untuk fitur mount, pasang
-[WinFsp](https://winfsp.dev/rel/) dulu; fitur lain jalan tanpanya.
-
-> macOS Intel: runner GitHub untuk Intel antre puluhan menit, jadi belum ada di
-> Releases. Build dari sumber, hasilnya sama.
+Atau lewat GUI: **Settings → Updates**. Ada pengecekan otomatis saat startup
+(bisa dimatikan), progress bar saat mengunduh, dan tombol Install. Program yang
+berjalan diganti di tempat — di Linux/macOS lewat rename atomik, di Windows
+binary lama dipindah aside dulu karena tidak bisa ditimpa saat berjalan.
 
 ### Build dari sumber
 
