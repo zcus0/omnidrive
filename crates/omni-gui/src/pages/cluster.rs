@@ -97,29 +97,14 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
         });
         ui.add_space(Space::MD);
 
-        ui.columns(3, |cols| {
-            widgets::stat(
-                &mut cols[0],
-                pal,
-                "TOTAL",
-                &omni_core::fmt::bytes(c.total),
-                Tone::Neutral,
-            );
-            widgets::stat(
-                &mut cols[1],
-                pal,
-                "FREE",
-                &omni_core::fmt::bytes(c.free),
-                if c.free == 0 { Tone::Warn } else { Tone::Ok },
-            );
-            widgets::stat(
-                &mut cols[2],
-                pal,
-                "FILES",
-                &omni_core::fmt::count(c.file_count),
-                Tone::Info,
-            );
-        });
+        crate::pages::grid(ui, 3, 150.0, Space::MD, |ui, i| {
+        let (label, value, tone) = match i {
+            0 => ("TOTAL", omni_core::fmt::bytes(c.total), Tone::Neutral),
+            1 => ("FREE", omni_core::fmt::bytes(c.free), if c.free == 0 { Tone::Warn } else { Tone::Ok }),
+            _ => ("FILES", omni_core::fmt::count(c.file_count), Tone::Info),
+        };
+        widgets::stat(ui, pal, label, &value, tone);
+    });
         ui.add_space(Space::SM);
         let frac = if c.total > 0 {
             (c.total - c.free) as f32 / c.total as f32

@@ -83,17 +83,23 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.add_space(Space::MD);
 
     // ---- capacity bar + alerts ----
-    ui.columns(2, |cols| {
-        capacity_card(app, &mut cols[0], pal, &d);
-        alerts_card(app, &mut cols[1], pal, &d);
+    crate::pages::two_up(ui, 340.0, Space::MD, |ui, left| {
+        if left {
+            capacity_card(app, ui, pal, &d);
+        } else {
+            alerts_card(app, ui, pal, &d);
+        }
     });
 
     ui.add_space(Space::MD);
 
     // ---- activity + recent ----
-    ui.columns(2, |cols| {
-        activity_card(&mut cols[0], pal, &d);
-        recent_card(app, &mut cols[1], pal, &d);
+    crate::pages::two_up(ui, 340.0, Space::MD, |ui, left| {
+        if left {
+            activity_card(ui, pal, &d);
+        } else {
+            recent_card(app, ui, pal, &d);
+        }
     });
 
     ui.add_space(Space::MD);

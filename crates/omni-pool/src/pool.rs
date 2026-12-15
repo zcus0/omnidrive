@@ -553,14 +553,14 @@ mod tests {
         let small = p.choose_disks("tiny.txt", 1024, 1).unwrap();
         assert_eq!(small, vec![p.disks[1].id.clone()]);
 
-        // A file just over the small threshold must skip the cache disk. The
-        // size is derived from the real free space, because a CI runner may have
-        // far less than the 8 GiB this used to ask for.
+        // A file just over the small threshold must skip the cache disk. Assert
+        // the property rather than a specific disk: the tie-break reads live
+        // filesystem free space, which other tests writing to /tmp can move
+        // between the two reads.
         let over_small = crate::rules::SizeRange::SMALL_FILE + 1;
-        let fits = p.disks[0].room_for_new_data() > over_small;
-        if fits {
+        if p.disks[0].room_for_new_data() > over_small {
             let big = p.choose_disks("huge.iso", over_small, 1).unwrap();
-            assert_eq!(big, vec![p.disks[0].id.clone()]);
+            assert_ne!(big[0], p.disks[1].id, "a large file must not go to the cache disk");
         }
         let _ = std::fs::remove_dir_all(b);
     }

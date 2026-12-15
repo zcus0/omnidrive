@@ -131,36 +131,19 @@ fn summary(app: &App, ui: &mut Ui, pal: &Palette, pool: &omni_server::dto::PoolD
         ui.add_space(Space::MD);
 
         // Four headline figures.
-        ui.columns(4, |cols| {
-            widgets::stat(
-                &mut cols[0],
-                pal,
-                "CAPACITY",
-                &omni_core::fmt::bytes(s.capacity),
-                Tone::Neutral,
-            );
-            widgets::stat(
-                &mut cols[1],
-                pal,
-                "USED BY POOL",
-                &omni_core::fmt::bytes(s.stored_bytes),
-                Tone::Accent,
-            );
-            widgets::stat(
-                &mut cols[2],
-                pal,
-                "YOUR FILES",
-                &omni_core::fmt::bytes(s.unique_bytes),
-                Tone::Info,
-            );
-            widgets::stat(
-                &mut cols[3],
-                pal,
+        crate::pages::grid(ui, 4, 150.0, Space::MD, |ui, i| {
+        let (label, value, tone) = match i {
+            0 => ("CAPACITY", omni_core::fmt::bytes(s.capacity), Tone::Neutral),
+            1 => ("USED BY POOL", omni_core::fmt::bytes(s.stored_bytes), Tone::Accent),
+            2 => ("YOUR FILES", omni_core::fmt::bytes(s.unique_bytes), Tone::Info),
+            _ => (
                 "OVERHEAD",
-                &omni_core::fmt::bytes(s.stored_bytes.saturating_sub(s.unique_bytes)),
+                omni_core::fmt::bytes(s.stored_bytes.saturating_sub(s.unique_bytes)),
                 Tone::Neutral,
-            );
-        });
+            ),
+        };
+        widgets::stat(ui, pal, label, &value, tone);
+    });
         ui.add_space(Space::SM);
 
         let frac = if s.capacity > 0 {

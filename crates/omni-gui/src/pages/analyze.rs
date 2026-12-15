@@ -73,51 +73,49 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
     };
 
     // Headline figures.
-    ui.columns(4, |cols| {
-        widgets::stat(
-            &mut cols[0],
-            pal,
-            "TOTAL",
-            &omni_core::fmt::bytes(a.total_bytes),
-            Tone::Accent,
-        );
-        widgets::stat(
-            &mut cols[1],
-            pal,
-            "FILES",
-            &omni_core::fmt::count(a.file_count),
-            Tone::Neutral,
-        );
-        widgets::stat(
-            &mut cols[2],
-            pal,
-            "DUPLICATE WASTE",
-            &omni_core::fmt::bytes(a.duplicates.reclaimable),
-            if a.duplicates.reclaimable > 0 {
-                Tone::Warn
-            } else {
-                Tone::Ok
-            },
-        );
-        widgets::stat(
-            &mut cols[3],
-            pal,
-            "SCAN TIME",
-            &format!("{:.1}s", a.duration_ms as f64 / 1000.0),
-            Tone::Neutral,
-        );
+    crate::pages::grid(ui, 4, 150.0, Space::MD, |ui, i| {
+        let (label, value, tone) = match i {
+            0 => (
+                "TOTAL",
+                omni_core::fmt::bytes(a.total_bytes),
+                Tone::Accent,
+            ),
+            1 => (
+                "FILES",
+                omni_core::fmt::count(a.file_count),
+                Tone::Neutral,
+            ),
+            2 => (
+                "DUPLICATE WASTE",
+                omni_core::fmt::bytes(a.duplicates.reclaimable),
+                if a.duplicates.reclaimable > 0 { Tone::Warn } else { Tone::Ok },
+            ),
+            _ => (
+                "SCAN TIME",
+                format!("{:.1}s", a.duration_ms as f64 / 1000.0),
+                Tone::Neutral,
+            ),
+        };
+        widgets::stat(ui, pal, label, &value, tone);
+    });
+    
+    ui.add_space(Space::MD);
+
+    crate::pages::two_up(ui, 420.0, Space::MD, |ui, left| {
+        if left {
+            sunburst(app, ui, pal);
+        } else {
+            categories(ui, pal, &a);
+        }
     });
     ui.add_space(Space::MD);
 
-    ui.columns(2, |cols| {
-        sunburst(app, &mut cols[0], pal);
-        categories(&mut cols[1], pal, &a);
-    });
-    ui.add_space(Space::MD);
-
-    ui.columns(2, |cols| {
-        years(&mut cols[0], pal, &a);
-        largest(app, &mut cols[1], pal, &a);
+    crate::pages::two_up(ui, 340.0, Space::MD, |ui, left| {
+        if left {
+            years(ui, pal, &a);
+        } else {
+            largest(app, ui, pal, &a);
+        }
     });
     ui.add_space(Space::MD);
 
