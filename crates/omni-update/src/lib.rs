@@ -334,7 +334,7 @@ pub fn apply(new_binary: &Path, current_exe: &Path) -> Result<()> {
             Error::Other(format!("cannot put the new version in place: {e}"))
         })?;
         let _ = std::fs::remove_file(&sibling);
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(windows))]
