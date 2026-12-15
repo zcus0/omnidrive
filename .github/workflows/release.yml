@@ -150,8 +150,9 @@ jobs:
           cp README.md LICENSE.md installer/windows/payload/
           "$MAKESENSIS" -DVERSION="$VERSION" installer/windows/omnidrive.nsi
           echo "--- produced ---"
-          ls -la ./*.exe 2>/dev/null || echo "no exe in cwd"
-          SETUP="$(ls -1 ./*Setup*.exe 2>/dev/null | head -1)"
+          # NSIS resolves OutFile against the script's directory, not cwd.
+          find . -maxdepth 3 -name "*Setup*.exe" -print
+          SETUP="$(find . -maxdepth 3 -name "*Setup*.exe" | head -1)"
           if [ -z "$SETUP" ]; then
             echo "NSIS produced no installer"; exit 1
           fi
