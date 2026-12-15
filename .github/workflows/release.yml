@@ -50,6 +50,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # One derivation, used by every packager below. GITHUB_REF_NAME is always
+      # set (it is the branch on a manual run), so the input has to win when the
+      # run was dispatched by hand; otherwise it is the tag being released.
+      - name: Resolve the version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V="${{ github.event.inputs.version }}"
+          else
+            V="$GITHUB_REF_NAME"
+          fi
+          V="${V#v}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -88,8 +103,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
-          VERSION="${VERSION#v}"
+          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p dist/payload
           cp "target/${{ matrix.target }}/release/omnidrive" dist/payload/
           cp "target/${{ matrix.target }}/release/omni" dist/payload/
@@ -101,8 +115,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
-          VERSION="${VERSION#v}"
+          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p dist/payload
           cp "target/${{ matrix.target }}/release/omnidrive" dist/payload/
           cp "target/${{ matrix.target }}/release/omni" dist/payload/
@@ -127,8 +140,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
-          VERSION="${VERSION#v}"
+          VERSION="${{ steps.version.outputs.version }}"
           # GITHUB_PATH only affects later steps, so resolve the binary here.
           if ! command -v makensis >/dev/null 2>&1; then
             choco install nsis -y --no-progress
