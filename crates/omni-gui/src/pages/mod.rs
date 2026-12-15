@@ -19,6 +19,7 @@ use egui::{Align, Layout, RichText, Ui, Vec2};
 
 pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
     app.pump_events();
+    app.pump_updates();
     banner(app, ui, pal);
     header(app, ui, pal);
     ui.add_space(Space::MD);

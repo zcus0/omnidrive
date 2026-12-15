@@ -2140,6 +2140,7 @@ version = "0.4.0"
 dependencies = [
  "omni-core",
  "omni-server",
+ "omni-update",
  "omni-vfs",
  "serde",
  "serde_json",
@@ -2188,6 +2189,7 @@ dependencies = [
  "omni-core",
  "omni-server",
  "omni-sync",
+ "omni-update",
  "omni-vfs",
  "serde",
  "serde_json",
@@ -2302,6 +2304,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "omni-update"
+version = "0.4.0"
+dependencies = [
+ "omni-core",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

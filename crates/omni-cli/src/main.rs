@@ -492,6 +492,65 @@ fn run(svc: &std::sync::Arc<Service>, args: &[String], json: bool) -> R {
             }
         }
 
+        "update" => {
+            match omni_update::check_repo(omni_core::VERSION, omni_update::DEFAULT_REPO) {
+                omni_update::Check::UpToDate { current } => {
+                    println!("up to date — {current} is the latest release");
+                }
+                omni_update::Check::Unreachable(e) => {
+                    return Err(format!("could not reach the release feed: {e}").into());
+                }
+                omni_update::Check::UpdateAvailable { current, latest, asset } => {
+                    println!("update available: {current} → {latest}");
+                    let Some(asset) = asset else {
+                        return Err(format!("release {latest} has no build for this machine").into());
+                    };
+                    if args.iter().any(|a| a == "--check") {
+                        println!("  asset: {} ({})", asset.name, omni_core::fmt::bytes(asset.size));
+                        return Ok(());
+                    }
+                    let exe = omni_update::current_exe()?;
+                    let stage = omni_update::staging_dir();
+                    let archive = stage.join(&asset.name);
+                    println!("downloading {}…", asset.name);
+                    omni_update::download(&asset, &archive, |done, total| {
+                        if total > 0 {
+                            eprint!(
+                                "\r  {} / {} ({:.0}%)",
+                                omni_core::fmt::bytes(done),
+                                omni_core::fmt::bytes(total),
+                                done as f64 * 100.0 / total as f64
+                            );
+                        }
+                    })?;
+                    eprintln!();
+                    println!("unpacking…");
+                    let extracted = omni_update::extract(&archive, &stage)?;
+                    println!("replacing {exe:?}…");
+                    omni_update::apply(&extracted, &exe)?;
+                    println!("updated to {latest} — run the program again");
+                }
+            }
+        }
+
+        "deps" => {
+            let report = omni_server::deps::report();
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+                return Ok(());
+            }
+            for line in &report.lines {
+                println!("{:8} {:24} {}", line.state, line.name, line.detail);
+            }
+            if report.missing() {
+                println!();
+                println!("install the missing pieces:");
+                for c in &report.commands {
+                    println!("  {c}");
+                }
+            }
+        }
+
         other => {
             eprintln!("omni: unknown command '{other}'\n");
             print_help();

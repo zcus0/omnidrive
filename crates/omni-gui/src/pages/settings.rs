@@ -3,7 +3,7 @@
 use crate::state::App;
 use crate::theme::{Palette, Space, Tone, Type};
 use crate::widgets::{self, Btn, Card, Icon};
-use egui::{Align, RichText, Sense, Ui, Vec2};
+use egui::{Align, Layout, RichText, Sense, Ui, Vec2};
 use omni_core::settings::{ConflictPolicy, SizeUnit, Theme};
 
 pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
@@ -341,6 +341,12 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
         });
     ui.add_space(Space::MD);
 
+    system_deps(app, ui, pal);
+    ui.add_space(Space::MD);
+
+    updates(app, ui, pal);
+    ui.add_space(Space::MD);
+
     about(app, ui, pal);
     ui.add_space(Space::MD);
     logs(app, ui, pal);
@@ -348,6 +354,196 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
     if changed {
         app.save_settings();
     }
+}
+
+/// What this machine is missing, and the command that fixes it.
+///
+/// Installs are never run on their own: they change the machine and usually
+/// need a password, so the command is shown and the user runs it (or approves
+/// it) themselves.
+fn system_deps(app: &mut App, ui: &mut Ui, pal: &Palette) {
+    let report = omni_server::deps::report();
+    if report.lines.iter().all(|i| i.state == "present") {
+        return;
+    }
+    Card::new()
+        .title("System requirements")
+        .icon(Icon::Warn)
+        .show(ui, pal, |ui| {
+            for item in &report.lines {
+                ui.horizontal(|ui| {
+                    let missing = item.state == "missing";
+                    let color = if missing {
+                        if item.optional {
+                            pal.warn
+                        } else {
+                            pal.err
+                        }
+                    } else {
+                        pal.ok
+                    };
+                    Icon::Check.show(ui, 13.0, color);
+                    ui.label(
+                        RichText::new(&item.name)
+                            .size(Type::SMALL)
+                            .color(pal.text),
+                    );
+                    ui.label(
+                        RichText::new(&item.detail)
+                            .size(Type::TINY)
+                            .color(pal.text_faint),
+                    );
+                });
+            }
+            if !report.commands.is_empty() {
+                ui.add_space(Space::SM);
+                ui.label(
+                    RichText::new("Run one of these, then reopen OmniDrive:")
+                        .size(Type::TINY)
+                        .color(pal.text_dim),
+                );
+                for c in &report.commands {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(c)
+                                .size(Type::TINY)
+                                .family(egui::FontFamily::Monospace)
+                                .color(pal.accent),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if widgets::button(ui, pal, "Copy", Btn::Ghost, Some(Icon::Copy))
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(c.clone());
+                                app.banner =
+                                    Some((format!("Copied: {c}"), crate::theme::Tone::Ok));
+                            }
+                        });
+                    });
+                }
+            }
+            ui.add_space(Space::XS);
+            ui.label(
+                RichText::new("OmniDrive never installs software on its own.")
+                    .size(Type::TINY)
+                    .color(pal.text_faint),
+            );
+        });
+}
+
+/// Update status and the button that acts on it.
+fn updates(app: &mut App, ui: &mut Ui, pal: &Palette) {
+    Card::new()
+        .title("Updates")
+        .icon(Icon::ArrowUp)
+        .show(ui, pal, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(format!("Installed version {}", omni_core::VERSION))
+                            .size(Type::SMALL)
+                            .color(pal.text),
+                    );
+                    match &app.update {
+                        Some(omni_update::Check::UpToDate { current }) => ui.label(
+                            RichText::new(format!("You are on the latest release ({current})"))
+                                .size(Type::TINY)
+                                .color(pal.ok),
+                        ),
+                        Some(omni_update::Check::UpdateAvailable { current, latest, .. }) => ui.label(
+                            RichText::new(format!("{current} → {latest} available"))
+                                .size(Type::TINY)
+                                .color(pal.accent),
+                        ),
+                        Some(omni_update::Check::Unreachable(e)) => ui.label(
+                            RichText::new(format!("Could not reach the release feed: {e}"))
+                                .size(Type::TINY)
+                                .color(pal.text_faint),
+                        ),
+                        None => ui.label(
+                            RichText::new(if app.update_busy {
+                                "Checking…"
+                            } else {
+                                "Not checked yet"
+                            })
+                            .size(Type::TINY)
+                            .color(pal.text_faint),
+                        ),
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if app.update_ready {
+                        widgets::badge(ui, pal, "restart to finish", Tone::Ok);
+                    } else if let Some((done, total)) = app.update_progress {
+                        let frac = if total > 0 {
+                            done as f32 / total as f32
+                        } else {
+                            0.0
+                        };
+                        ui.add(
+                            egui::ProgressBar::new(frac)
+                                .desired_width(150.0)
+                                .text(omni_core::fmt::bytes(done)),
+                        );
+                    } else if app.update_busy {
+                        ui.add(egui::Spinner::new().size(15.0).color(pal.accent));
+                    } else {
+                        let label = match &app.update {
+                            Some(omni_update::Check::UpdateAvailable { .. }) => "Install",
+                            Some(omni_update::Check::UpToDate { .. }) => "Check again",
+                            _ => "Check now",
+                        };
+                        let kind = if matches!(
+                            app.update,
+                            Some(omni_update::Check::UpdateAvailable { .. })
+                        ) {
+                            Btn::Primary
+                        } else {
+                            Btn::Quiet
+                        };
+                        if widgets::button(ui, pal, label, kind, Some(Icon::Refresh)).clicked() {
+                            match &app.update {
+                                Some(omni_update::Check::UpdateAvailable { asset, .. }) => {
+                                    if let Some(a) = asset.clone() {
+                                        app.start_update(a);
+                                    }
+                                }
+                                _ => app.check_for_updates(),
+                            }
+                        }
+                    }
+                });
+            });
+
+            if let Some(omni_update::Check::UpdateAvailable {
+                asset: Some(a), ..
+            }) = &app.update
+            {
+                    ui.add_space(Space::XS);
+                    ui.label(
+                        RichText::new(format!("{} · {}", a.name, omni_core::fmt::bytes(a.size)))
+                            .size(Type::TINY)
+                            .color(pal.text_faint),
+                    );
+                }
+
+            ui.add_space(Space::XS);
+            ui.horizontal(|ui| {
+                if ui
+                    .checkbox(&mut app.settings.check_updates, "Check automatically at startup")
+                    .changed()
+                {
+                    app.save_settings();
+                }
+            });
+            ui.label(
+                RichText::new(
+                    "Downloads come from the GitHub release for this repository and replace the                      running program in place. Nothing is downloaded twice.",
+                )
+                .size(Type::TINY)
+                .color(pal.text_faint),
+            );
+        });
 }
 
 fn about(app: &App, ui: &mut Ui, pal: &Palette) {

@@ -15,6 +15,7 @@ path = "src/main.rs"
 omni-core.workspace = true
 omni-vfs.workspace = true
 omni-server.workspace = true
+omni-update.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

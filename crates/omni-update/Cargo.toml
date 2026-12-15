@@ -1,0 +1,14 @@
+[package]
+name = "omni-update"
+description = "Check GitHub Releases and replace the running binary in place"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+omni-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true

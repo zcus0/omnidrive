@@ -256,12 +256,125 @@ pub struct App {
     pub mount_draft: Option<crate::pages::mounts::MountDraft>,
     /// Duplicate paths waiting for a cleanup confirmation.
     pub pending_duplicate_cleanup: Option<Vec<String>>,
+    /// Result of the last update check, if any.
+    pub update: Option<omni_update::Check>,
+    /// A check or download is running right now.
+    pub update_busy: bool,
+    /// Download progress as (done, total) bytes.
+    pub update_progress: Option<(u64, u64)>,
+    /// Set once an update has been applied and the app needs restarting.
+    pub update_ready: bool,
+    /// Results sent back by the updater worker threads.
+    pub update_rx: crossbeam_channel::Receiver<UpdateMsg>,
+    pub update_tx: crossbeam_channel::Sender<UpdateMsg>,
+}
+
+/// What an updater worker tells the UI.
+#[derive(Debug, Clone)]
+pub enum UpdateMsg {
+    Checked(omni_update::Check),
+    Progress(u64, u64),
+    Applied(String),
+    Failed(String),
 }
 
 impl App {
     /// The tab currently shown.
     pub fn tab_now(&self) -> Tab {
         self.shell.tab
+    }
+
+    /// Ask GitHub for a newer release, on a worker thread.
+    ///
+    /// The result arrives on `update_rx` and is drained by [`App::pump_updates`]
+    /// — the App is owned by the window loop, so a worker cannot borrow it.
+    pub fn check_for_updates(&mut self) {
+        if self.update_busy {
+            return;
+        }
+        self.update_busy = true;
+        let tx = self.update_tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(UpdateMsg::Checked(omni_update::check(omni_core::VERSION)));
+        });
+    }
+
+    /// Download and apply an update, then tell the user to restart.
+    pub fn start_update(&mut self, asset: omni_update::Asset) {
+        if self.update_busy {
+            return;
+        }
+        self.update_busy = true;
+        self.update_progress = Some((0, asset.size));
+        let tx = self.update_tx.clone();
+        std::thread::spawn(move || {
+            let exe = match omni_update::current_exe() {
+                Ok(e) => e,
+                Err(e) => {
+                    let _ = tx.send(UpdateMsg::Failed(e.to_string()));
+                    return;
+                }
+            };
+            let stage = omni_update::staging_dir();
+            let archive = stage.join(&asset.name);
+
+            let progress_tx = tx.clone();
+            let outcome = omni_update::download(&asset, &archive, move |done, total| {
+                let _ = progress_tx.send(UpdateMsg::Progress(done, total));
+            })
+            .and_then(|_| {
+                let extracted = omni_update::extract(&archive, &stage)?;
+                omni_update::apply(&extracted, &exe)
+            });
+
+            match outcome {
+                Ok(()) => {
+                    let _ = tx.send(UpdateMsg::Applied(asset.name));
+                }
+                Err(e) => {
+                    let _ = tx.send(UpdateMsg::Failed(e.to_string()));
+                }
+            }
+        });
+    }
+
+    /// Drain messages the updater workers sent since the last frame.
+    pub fn pump_updates(&mut self) {
+        while let Ok(msg) = self.update_rx.try_recv() {
+            match msg {
+                UpdateMsg::Checked(c) => {
+                    self.update_busy = false;
+                    let had = self.update.is_some();
+                    self.update = Some(c.clone());
+                    // A first check that finds nothing is not worth a banner.
+                    if !had && c.has_update() {
+                        if let omni_update::Check::UpdateAvailable { latest, .. } = &c {
+                            self.banner = Some((
+                                format!("Version {latest} is available — see Settings"),
+                                crate::theme::Tone::Info,
+                            ));
+                        }
+                    }
+                }
+                UpdateMsg::Progress(done, total) => {
+                    self.update_progress = Some((done, total));
+                }
+                UpdateMsg::Applied(name) => {
+                    self.update_busy = false;
+                    self.update_progress = None;
+                    self.update_ready = true;
+                    self.banner = Some((
+                        format!("{name} installed — restart OmniDrive to finish"),
+                        crate::theme::Tone::Ok,
+                    ));
+                }
+                UpdateMsg::Failed(e) => {
+                    self.update_busy = false;
+                    self.update_progress = None;
+                    self.banner = Some((e, crate::theme::Tone::Err));
+                }
+            }
+        }
     }
 
     /// Run a command that a confirmation dialog queued.
@@ -298,6 +411,7 @@ impl App {
         omni_core::logging::init(bus.clone(), &settings.log_level);
         omni_core::paths::ensure_dirs().map_err(|e| e.to_string())?;
         let events = bus.subscribe();
+        let (update_tx, update_rx) = crossbeam_channel::unbounded();
         let svc = Service::boot(bus.clone(), settings.clone()).map_err(|e| e.to_string())?;
 
         let logs = omni_core::logging::tail(200)
@@ -346,8 +460,19 @@ impl App {
             pending_remove_backend: None,
             mount_draft: None,
             pending_duplicate_cleanup: None,
+            update: None,
+            update_busy: false,
+            update_progress: None,
+            update_ready: false,
+            update_rx,
+            update_tx,
         };
         app.refresh_all();
+        // One quiet check in the background; the result shows up as a banner
+        // only if there actually is something to install.
+        if app.settings.check_updates {
+            app.check_for_updates();
+        }
         Ok(app)
     }
 

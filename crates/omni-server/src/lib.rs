@@ -5,6 +5,7 @@
 //! effort. Everything blocking; the caller owns the thread.
 
 pub mod config;
+pub mod deps;
 pub mod dto;
 pub mod registry;
 pub mod service;

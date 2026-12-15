@@ -83,6 +83,32 @@ jobs:
           tar -czf "dist/$NAME.tar.gz" -C dist "$NAME"
           echo "ASSET=dist/$NAME.tar.gz" >> "$GITHUB_ENV"
 
+      - name: Build .deb (linux x86_64 only)
+        if: matrix.name == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -eu
+          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
+          VERSION="${VERSION#v}"
+          mkdir -p dist/payload
+          cp "target/${{ matrix.target }}/release/omnidrive" dist/payload/
+          cp "target/${{ matrix.target }}/release/omni" dist/payload/
+          cp README.md LICENSE.md dist/payload/
+          installer/linux/build-deb.sh "$VERSION" dist/payload dist
+
+      - name: Build .dmg (macos only)
+        if: startsWith(matrix.name, 'macos-')
+        shell: bash
+        run: |
+          set -eu
+          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
+          VERSION="${VERSION#v}"
+          mkdir -p dist/payload
+          cp "target/${{ matrix.target }}/release/omnidrive" dist/payload/
+          cp "target/${{ matrix.target }}/release/omni" dist/payload/
+          cp README.md LICENSE.md dist/payload/
+          installer/macos/build-dmg.sh "$VERSION" dist/payload dist
+
       - name: Package (windows)
         if: matrix.archive == 'zip'
         shell: pwsh
@@ -96,10 +122,33 @@ jobs:
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
           "ASSET=dist/$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      - name: Build setup .exe (NSIS)
+        if: matrix.archive == 'zip'
+        shell: bash
+        run: |
+          set -eu
+          VERSION="${GITHUB_REF_NAME:-${{ github.event.inputs.version }}}"
+          VERSION="${VERSION#v}"
+          # NSIS ships with the runner's Git for Windows; install if absent.
+          if ! command -v makensis >/dev/null 2>&1; then
+            choco install nsis -y --no-progress
+            echo "/c/Program Files (x86)/NSIS" >> "$GITHUB_PATH"
+          fi
+          mkdir -p installer/windows/payload
+          cp "target/${{ matrix.target }}/release/omnidrive.exe" installer/windows/payload/
+          cp "target/${{ matrix.target }}/release/omni.exe" installer/windows/payload/
+          cp README.md LICENSE.md installer/windows/payload/
+          makensis -DVERSION="$VERSION" installer/windows/omnidrive.nsi
+          mv "OmniDrive-Setup-$VERSION.exe" "dist/omnidrive-windows-setup-$VERSION.exe"
+
+      # The archive plus whatever installer this platform produced.
       - uses: actions/upload-artifact@v4
         with:
           name: omnidrive-${{ matrix.name }}
-          path: ${{ env.ASSET }}
+          path: |
+            ${{ env.ASSET }}
+            dist/*.deb
+            dist/*.dmg
           if-no-files-found: error
 
   # One job publishes them all.
