@@ -30,6 +30,8 @@ Tanpa web view. Tanpa npm. Tanpa JavaScript. **8.5 MB, mulai dalam 23 ms.**
 
 ## Tangkapan layar
 
+Semua diambil dari aplikasi yang berjalan (1440×900), bukan mockup.
+
 ### Dashboard
 Satu layar untuk kapasitas, aktivitas, dan hal yang perlu perhatian.
 
