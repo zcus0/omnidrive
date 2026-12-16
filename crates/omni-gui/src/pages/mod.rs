@@ -86,7 +86,7 @@ fn banner(app: &mut App, ui: &mut Ui, pal: &Palette) {
         .corner_radius(egui::CornerRadius::same(Space::RADIUS_SM))
         .inner_margin(egui::Margin::symmetric(10, 7))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 Icon::Info.show(ui, 14.0, color);
                 ui.label(RichText::new(text).size(Type::SMALL).color(pal.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -149,10 +149,16 @@ pub fn grid(
                 if i >= count {
                     break;
                 }
-                ui.allocate_ui(Vec2::new(w, 0.0), |ui| {
-                    ui.set_width(w);
-                    body(ui, i);
-                });
+                // A zero height here would leave the cell with no vertical
+                // room and its content would never be drawn.
+                ui.allocate_ui_with_layout(
+                    Vec2::new(w, ui.spacing().interact_size.y * 4.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(w);
+                        body(ui, i);
+                    },
+                );
                 i += 1;
             }
         });

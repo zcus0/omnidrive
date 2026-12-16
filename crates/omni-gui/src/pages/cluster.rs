@@ -37,7 +37,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
         app.cluster_selected = app.clusters.first().map(|c| c.id.clone());
     }
 
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         let mut pick = None;
         for c in &app.clusters {
             let active = app.cluster_selected.as_deref() == Some(c.id.as_str());
@@ -69,7 +69,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
     let mut delete = false;
 
     Card::new().show(ui, pal, |ui| {
-        ui.horizontal(|ui| {
+        ui.horizontal_centered(|ui| {
             Icon::Cluster.show(ui, 17.0, pal.accent);
             ui.add_space(5.0);
             ui.vertical(|ui| {
@@ -159,7 +159,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
                             .size(Type::TINY)
                             .color(pal.text_dim),
                         );
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             let frac = if m.total > 0 {
                                 (m.total - m.free) as f32 / m.total as f32
                             } else {
@@ -181,7 +181,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
                                 .size(Type::TINY)
                                 .color(pal.text_dim),
                         );
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             if m.online {
                                 if m.read_only {
                                     widgets::badge(ui, pal, "read-only", Tone::Warn);

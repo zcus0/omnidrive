@@ -14,7 +14,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
             .corner_radius(egui::CornerRadius::same(Space::RADIUS_SM))
             .inner_margin(egui::Margin::symmetric(11, 8))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_centered(|ui| {
                     Icon::Warn.show(ui, 15.0, pal.warn);
                     ui.vertical(|ui| {
                         ui.label(
@@ -67,7 +67,7 @@ fn mount_form(app: &mut App, ui: &mut Ui, pal: &Palette) {
                 }
             }
 
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width() * 0.32);
                     ui.label(RichText::new("Backend").size(Type::TINY).color(pal.text_dim));
@@ -137,7 +137,7 @@ fn mount_form(app: &mut App, ui: &mut Ui, pal: &Palette) {
             let mut read_only = d0.read_only;
             let mut persist = d0.persist;
             ui.add_space(Space::XS);
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 if ui.checkbox(&mut read_only, "Read-only").changed() {
                     if let Some(d) = app.mount_draft.as_mut() {
                         d.read_only = read_only;
@@ -247,7 +247,7 @@ fn table(app: &mut App, ui: &mut Ui, pal: &Palette) {
 
                     for m in &mounts {
                         ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_centered(|ui| {
                                 Icon::Drive.show(
                                     ui,
                                     12.0,
@@ -268,7 +268,7 @@ fn table(app: &mut App, ui: &mut Ui, pal: &Palette) {
                                 .size(Type::TINY)
                                 .color(pal.text_dim),
                         );
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             if m.read_only {
                                 widgets::badge(ui, pal, "read-only", Tone::Warn);
                             } else {
@@ -286,7 +286,7 @@ fn table(app: &mut App, ui: &mut Ui, pal: &Palette) {
                             .size(Type::TINY)
                             .color(pal.text_faint),
                         );
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             if widgets::button(ui, pal, "Unmount", Btn::Quiet, Some(Icon::Close))
                                 .clicked()
                             {

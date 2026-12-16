@@ -536,6 +536,12 @@ fn paint_icon(p: &egui::Painter, icon: Icon, rect: egui::Rect, color: Color32) {
 /// Optional button row drawn at the top right of a card.
 type CardButton = Box<dyn FnOnce(&mut Ui)>;
 
+/// Height of one status pill. Fixed so rows do not bob.
+const BADGE_H: f32 = 19.0;
+
+/// Height of one headline figure cell: caption plus number.
+const STAT_H: f32 = 44.0;
+
 /// A filled surface grouping related content.
 pub struct Card {
     title: Option<String>,
@@ -609,20 +615,27 @@ impl Default for Card {
 
 /// A single number with a label, for the dashboard.
 pub fn stat(ui: &mut Ui, pal: &Palette, label: &str, value: &str, tone: Tone) {
-    ui.vertical(|ui| {
-        ui.label(
-            RichText::new(label)
-                .size(Type::TINY)
-                .color(pal.text_dim)
-                .strong(),
-        );
-        ui.label(
-            RichText::new(value)
-                .size(Type::H2)
-                .color(pal.tone(tone))
-                .strong(),
-        );
-    });
+    // A fixed height means every headline figure lines up, even when one value
+    // wraps. Two lines: the tiny caption and the large number.
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), STAT_H),
+        egui::Layout::top_down(Align::Min),
+        |ui| {
+            ui.label(
+                RichText::new(label)
+                    .size(Type::TINY)
+                    .color(pal.text_dim)
+                    .strong(),
+            );
+            ui.add_space(1.0);
+            ui.label(
+                RichText::new(value)
+                    .size(Type::H2)
+                    .color(pal.tone(tone))
+                    .strong(),
+            );
+        },
+    );
 }
 
 /// A compact status pill.
@@ -633,7 +646,9 @@ pub fn badge(ui: &mut Ui, pal: &Palette, text: &str, tone: Tone) {
         FontId::new(Type::TINY, egui::FontFamily::Proportional),
         color,
     );
-    let size = Vec2::new(galley.size().x + 12.0, galley.size().y + 5.0);
+    // A fixed height keeps a row of mixed labels and badges on one line; a
+    // height that followed the text made rows bob by a pixel or two.
+    let size = Vec2::new(galley.size().x + 12.0, BADGE_H);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(4), color.gamma_multiply(0.16));
@@ -664,6 +679,28 @@ pub fn usage_bar(ui: &mut Ui, pal: &Palette, fraction: f32, tone: Tone, height: 
     }
     ui.painter()
         .rect_stroke(rect, r, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
+}
+
+/// A row whose children are all vertically centred on one baseline.
+///
+/// `ui.horizontal` aligns to the top, so an icon, a label and a button of
+/// different heights each sit on their own line and the row looks like it is
+/// bobbing. This centres them on a single axis and gives every row the same
+/// height, which is what makes a list scan cleanly.
+pub fn row<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let full = egui::Rect::from_min_size(
+        ui.cursor().min,
+        Vec2::new(ui.available_width(), height),
+    );
+    ui.allocate_ui_with_layout(
+        full.size(),
+        egui::Layout::left_to_right(Align::Center).with_cross_align(Align::Center),
+        |ui| {
+            ui.set_min_height(height);
+            add(ui)
+        },
+    )
+    .inner
 }
 
 /// A labelled row: label on the left, value right-aligned.

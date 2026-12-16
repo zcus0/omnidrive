@@ -6,6 +6,9 @@
 use crate::app::Tab;
 use crate::state::{App, Dialog, Load};
 use crate::theme::{Palette, Space, Tone, Type};
+
+/// One table row, tall enough for a two-line cell.
+const ROW_H: f32 = 44.0;
 use crate::widgets::{self, Btn, Card, Icon};
 use egui::{Align, Layout, RichText, Sense, Ui, Vec2};
 
@@ -198,39 +201,68 @@ fn disks(app: &mut App, ui: &mut Ui, pal: &Palette, pool: &omni_server::dto::Poo
                     ui.end_row();
 
                     for d in &pool.disks {
-                        ui.horizontal(|ui| {
-                            Icon::Disk.show(ui, 13.0, if d.online { pal.info } else { pal.err });
-                            ui.label(RichText::new(&d.label).size(Type::SMALL).color(pal.text));
-                        });
+                        // Every cell is the same height and starts at the same
+                        // y, so a one-line cell cannot ride higher than a
+                        // two-line one.
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(190.0, ROW_H),
+                            egui::Layout::left_to_right(Align::Center)
+                                .with_cross_align(Align::Center),
+                            |ui| {
+                                Icon::Disk.show(
+                                    ui,
+                                    13.0,
+                                    if d.online { pal.info } else { pal.err },
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(&d.label).size(Type::SMALL).color(pal.text),
+                                );
+                            },
+                        );
 
                         let short = omni_core::fmt::middle_truncate(&d.path, 28);
-                        ui.label(RichText::new(short).size(Type::TINY).color(pal.text_dim))
-                            .on_hover_text(&d.path);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(200.0, ROW_H),
+                            egui::Layout::left_to_right(Align::Center)
+                                .with_cross_align(Align::Center),
+                            |ui| {
+                                ui.label(
+                                    RichText::new(short).size(Type::TINY).color(pal.text_dim),
+                                )
+                                .on_hover_text(&d.path);
+                            },
+                        );
 
-                        ui.vertical(|ui| {
-                            widgets::usage_bar(
-                                ui,
-                                pal,
-                                d.used_pct / 100.0,
-                                if d.used_pct > 92.0 {
-                                    Tone::Err
-                                } else if d.used_pct > 80.0 {
-                                    Tone::Warn
-                                } else {
-                                    Tone::Accent
-                                },
-                                5.0,
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} of {}",
-                                    omni_core::fmt::bytes(d.used),
-                                    omni_core::fmt::bytes(d.capacity)
-                                ))
-                                .size(Type::TINY)
-                                .color(pal.text_faint),
-                            );
-                        });
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(180.0, ROW_H),
+                            egui::Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.add_space(3.0);
+                                widgets::usage_bar(
+                                    ui,
+                                    pal,
+                                    d.used_pct / 100.0,
+                                    if d.used_pct > 92.0 {
+                                        Tone::Err
+                                    } else if d.used_pct > 80.0 {
+                                        Tone::Warn
+                                    } else {
+                                        Tone::Accent
+                                    },
+                                    5.0,
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} of {}",
+                                        omni_core::fmt::bytes(d.used),
+                                        omni_core::fmt::bytes(d.capacity)
+                                    ))
+                                    .size(Type::TINY)
+                                    .color(pal.text_faint),
+                                );
+                            },
+                        );
 
                         ui.horizontal(|ui| {
                             let mut pct = d.quota_pct;
@@ -265,7 +297,7 @@ fn disks(app: &mut App, ui: &mut Ui, pal: &Palette, pool: &omni_server::dto::Poo
                             }
                         });
 
-                        ui.horizontal(|ui| {
+                        ui.horizontal_centered(|ui| {
                             if (d.damaged || !d.online)
                                 && widgets::button(ui, pal, "Evacuate", Btn::Danger, Some(Icon::Shield))
                                     .clicked()
@@ -281,7 +313,7 @@ fn disks(app: &mut App, ui: &mut Ui, pal: &Palette, pool: &omni_server::dto::Poo
                 });
 
             ui.add_space(Space::SM);
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 if widgets::button(ui, pal, "Add a disk", Btn::Quiet, Some(Icon::Plus)).clicked() {
                     app.banner = Some((
                         "Paste the absolute path of a folder on the new disk, then press Add"

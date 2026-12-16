@@ -207,7 +207,7 @@ fn add_backend(app: &mut App, ui: &mut Ui, pal: &Palette) {
     let mut go = false;
     let mut back_step = false;
     let mut cancel_all = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         if widgets::button(ui, pal, "Back", Btn::Quiet, Some(Icon::ChevronLeft)).clicked() {
             back_step = true;
         }
@@ -303,7 +303,7 @@ fn provider_fields(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.add_space(Space::MD);
     let mut done = false;
     let mut cancel = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         if widgets::button(ui, pal, "Cancel", Btn::Quiet, None).clicked() {
             cancel = true;
         }
@@ -365,7 +365,7 @@ fn create_pool(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.label(RichText::new("Member folders").size(Type::TINY).color(pal.text_dim).strong());
     let mut remove = None;
     for d in &st.disks {
-        ui.horizontal(|ui| {
+        ui.horizontal_centered(|ui| {
             Icon::Disk.show(ui, 13.0, pal.info);
             ui.label(RichText::new(omni_core::fmt::middle_truncate(d, 44)).size(Type::SMALL));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -380,7 +380,7 @@ fn create_pool(app: &mut App, ui: &mut Ui, pal: &Palette) {
     }
 
     let mut draft = st.browse.clone().unwrap_or_default();
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         ui.add(
             egui::TextEdit::singleline(&mut draft)
                 .desired_width(ui.available_width() - 70.0)
@@ -427,7 +427,7 @@ fn create_pool(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.add_space(Space::MD);
     let mut create = false;
     let mut cancel = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         if widgets::button(ui, pal, "Cancel", Btn::Quiet, None).clicked() {
             cancel = true;
         }
@@ -521,7 +521,7 @@ fn create_job(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.add_space(Space::MD);
     let mut create = false;
     let mut cancel = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         if widgets::button(ui, pal, "Cancel", Btn::Quiet, None).clicked() {
             cancel = true;
         }
@@ -644,7 +644,7 @@ fn create_cluster(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.add_space(Space::MD);
     let mut create = false;
     let mut cancel = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         if widgets::button(ui, pal, "Cancel", Btn::Quiet, None).clicked() {
             cancel = true;
         }
@@ -721,7 +721,7 @@ fn mount_dialog(app: &mut App, ui: &mut Ui, pal: &Palette) {
     ui.add_space(Space::MD);
     let mut go = false;
     let mut cancel = false;
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         if widgets::button(ui, pal, "Cancel", Btn::Quiet, None).clicked() {
             cancel = true;
         }

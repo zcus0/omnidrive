@@ -92,7 +92,7 @@ fn header(app: &mut App, ui: &mut Ui, pal: &Palette, left: bool) {
 }
 
 fn toolbar(app: &mut App, ui: &mut Ui, pal: &Palette, left: bool) {
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         ui.add_space(Space::SM);
         if widgets::button(ui, pal, "", Btn::Ghost, Some(Icon::ChevronLeft)).clicked() {
             app.pane_up(left);
@@ -156,7 +156,7 @@ fn breadcrumb(app: &mut App, ui: &mut Ui, pal: &Palette, left: bool) {
         let p = if left { &app.left } else { &app.right };
         p.path.clone()
     };
-    ui.horizontal(|ui| {
+    ui.horizontal_centered(|ui| {
         ui.add_space(Space::SM);
         if widgets::button(ui, pal, "", Btn::Ghost, Some(Icon::Home)).clicked() {
             app.navigate(left, String::new());

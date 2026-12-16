@@ -218,7 +218,7 @@ fn backend_card(ui: &mut Ui, pal: &Palette, b: &omni_server::dto::BackendDto) ->
             }
 
             ui.add_space(Space::SM);
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 if widgets::button(ui, pal, "Open", Btn::Quiet, Some(Icon::Folder)).clicked() {
                     act = Some(Action::Open(b.id.clone()));
                 }

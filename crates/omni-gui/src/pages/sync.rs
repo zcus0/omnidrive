@@ -161,7 +161,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, pal: &Palette) {
             }
 
             ui.add_space(Space::SM);
-            ui.horizontal(|ui| {
+            ui.horizontal_centered(|ui| {
                 if j.running {
                     if widgets::button(ui, pal, "Cancel", Btn::Danger, Some(Icon::Stop)).clicked() {
                         cancel = Some(j.id.clone());
